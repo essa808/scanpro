@@ -119,6 +119,8 @@ object PdfExporter {
 
             if (!password.isNullOrBlank()) {
                 val policy = StandardProtectionPolicy(password, password, AccessPermission())
+                // PDFBox defaults to 40-bit RC4; 128-bit AES is the modern minimum viewers accept.
+                policy.encryptionKeyLength = 128
                 document.protect(policy)
             }
 
