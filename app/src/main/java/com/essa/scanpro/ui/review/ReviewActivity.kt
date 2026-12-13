@@ -145,11 +145,7 @@ class ReviewActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Ticks the chip matching [position]'s stored filter. Passing the position matters because
-     * the pager's current item is already updated when [ViewPager2.OnPageChangeCallback.onPageSelected] runs,
-     * while the adapter may still be showing the previous page.
-     */
+    /** Ticks the chip matching the stored filter of the page at [position]. */
     private fun syncFilterChips(position: Int = binding.pager.currentItem) {
         val filter = pages.getOrNull(position)?.filter ?: adapter.itemAt(position)?.filter
         val chip = binding.chipGroupFilters.children
