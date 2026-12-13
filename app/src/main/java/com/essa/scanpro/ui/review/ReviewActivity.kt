@@ -7,13 +7,16 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.children
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
 import com.essa.scanpro.R
 import com.essa.scanpro.ScanProApp
+import com.essa.scanpro.data.FilterType
 import com.essa.scanpro.data.PageCodecs
 import com.essa.scanpro.data.db.PageEntity
 import com.essa.scanpro.databinding.ActivityReviewBinding
@@ -21,6 +24,7 @@ import com.essa.scanpro.databinding.DialogCropBinding
 import com.essa.scanpro.imaging.ImageOps
 import com.essa.scanpro.imaging.QuadPoint
 import com.essa.scanpro.ui.capture.CaptureActivity
+import com.google.android.material.chip.Chip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,7 +73,10 @@ class ReviewActivity : AppCompatActivity() {
         adapter = ReviewPagerAdapter()
         binding.pager.adapter = adapter
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) = Unit
+            override fun onPageSelected(position: Int) {
+                // A page can carry a different filter: re-tick the chips to match.
+                syncFilterChips()
+            }
         })
 
         binding.btnCrop.setOnClickListener { currentPage()?.let(::showCropDialog) }
@@ -81,6 +88,8 @@ class ReviewActivity : AppCompatActivity() {
             addPageLauncher.launch(intent)
         }
 
+        // Chips must exist before the first load, since every reload syncs them to the page.
+        setupFilterChips()
         reloadPages()
         refreshTitle()
     }
@@ -94,6 +103,7 @@ class ReviewActivity : AppCompatActivity() {
             return
         }
         adapter.submit(pages)
+        syncFilterChips()
     }
 
     private fun reloadPages() {
@@ -101,6 +111,51 @@ class ReviewActivity : AppCompatActivity() {
             reloadPagesNow()
             refreshTitle()
         }
+    }
+
+    private fun setupFilterChips() {
+        // Chips need distinct ids: ChipGroup keys its single-selection bookkeeping by view id.
+        FilterType.values().forEach { type ->
+            val chip = Chip(this).apply {
+                id = View.generateViewId()
+                text = context.getString(filterLabel(type))
+                tag = type
+                isCheckable = true
+                isClickable = true
+            }
+            binding.chipGroupFilters.addView(chip)
+        }
+        binding.chipGroupFilters.setOnCheckedStateChangeListener { group, checkedIds ->
+            // The group clears itself while syncing, which arrives here with no checked id.
+            val chipId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            val chip = group.findViewById<Chip>(chipId) ?: return@setOnCheckedStateChangeListener
+            val type = chip.tag as? FilterType ?: return@setOnCheckedStateChangeListener
+            val page = currentPage() ?: return@setOnCheckedStateChangeListener
+            // Also the recursion guard: syncing re-checks the current page's own filter.
+            if (page.filter != type.name) {
+                lifecycleScope.launch {
+                    app.repository.updatePage(page.copy(filter = type.name))
+                    reloadPages()
+                }
+            }
+        }
+    }
+
+    /** Ticks the chip matching the current page's stored filter, un-ticking the rest. */
+    private fun syncFilterChips() {
+        val filter = pages.getOrNull(binding.pager.currentItem)?.filter
+        binding.chipGroupFilters.children.forEach { child ->
+            val chip = child as? Chip ?: return@forEach
+            chip.isChecked = (chip.tag as? FilterType)?.name == filter
+        }
+    }
+
+    private fun filterLabel(type: FilterType): Int = when (type) {
+        FilterType.ORIGINAL -> R.string.filter_original
+        FilterType.AUTO -> R.string.filter_auto
+        FilterType.BW -> R.string.filter_bw
+        FilterType.GRAY -> R.string.filter_gray
+        FilterType.LIGHTEN -> R.string.filter_lighten
     }
 
     private fun refreshTitle() {
