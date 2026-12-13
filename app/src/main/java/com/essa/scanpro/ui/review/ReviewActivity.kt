@@ -9,8 +9,10 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.core.view.children
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
@@ -21,13 +23,18 @@ import com.essa.scanpro.data.PageCodecs
 import com.essa.scanpro.data.db.PageEntity
 import com.essa.scanpro.databinding.ActivityReviewBinding
 import com.essa.scanpro.databinding.DialogCropBinding
+import com.essa.scanpro.databinding.DialogExportBinding
+import com.essa.scanpro.databinding.DialogExportProgressBinding
 import com.essa.scanpro.imaging.ImageOps
 import com.essa.scanpro.imaging.QuadPoint
+import com.essa.scanpro.pdf.PdfExporter
 import com.essa.scanpro.ui.capture.CaptureActivity
 import com.google.android.material.chip.Chip
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class ReviewActivity : AppCompatActivity() {
 
@@ -55,6 +62,11 @@ class ReviewActivity : AppCompatActivity() {
     // Lifecycle-bound so a rotation cannot leak the windows.
     private var cropDialog: Dialog? = null
     private var deleteDialog: AlertDialog? = null
+    private var exportOptionsDialog: AlertDialog? = null
+    private var exportDialog: AlertDialog? = null
+
+    /** Re-entrancy guard: one export at a time, enforced through btnExport as well. */
+    private var exporting = false
 
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -87,6 +99,7 @@ class ReviewActivity : AppCompatActivity() {
                 .putExtra(CaptureActivity.EXTRA_TARGET_DOC_ID, documentId)
             addPageLauncher.launch(intent)
         }
+        binding.btnExport.setOnClickListener { showExportDialog() }
 
         // Chips must exist before the first load, since every reload syncs them to the page.
         setupFilterChips()
@@ -181,6 +194,10 @@ class ReviewActivity : AppCompatActivity() {
         cropDialog = null
         deleteDialog?.dismiss()
         deleteDialog = null
+        exportOptionsDialog?.dismiss()
+        exportOptionsDialog = null
+        exportDialog?.dismiss()
+        exportDialog = null
         super.onDestroy()
     }
 
@@ -249,5 +266,93 @@ class ReviewActivity : AppCompatActivity() {
             .create()
         deleteDialog = dialog
         dialog.show()
+    }
+
+    private fun showExportDialog() {
+        if (exporting) return
+        lifecycleScope.launch {
+            // Resolve the name first so the field never shows a stale or flickering value.
+            val defaultName = app.repository.document(documentId)?.title
+                ?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.untitled)
+            val dialogBinding = DialogExportBinding.inflate(layoutInflater)
+            dialogBinding.editName.setText(defaultName)
+
+            exportOptionsDialog?.dismiss()
+            val dialog = AlertDialog.Builder(this@ReviewActivity)
+                .setTitle(R.string.export_title)
+                .setView(dialogBinding.root)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.export_pdf) { _, _ ->
+                    val name = dialogBinding.editName.text.toString().trim()
+                        .ifEmpty { getString(R.string.untitled) }
+                    val quality = when (dialogBinding.radioQuality.checkedRadioButtonId) {
+                        R.id.radioLow -> 70
+                        R.id.radioHigh -> 95
+                        else -> 85
+                    }
+                    val a4 = dialogBinding.radioSize.checkedRadioButtonId == R.id.radioA4
+                    val password = dialogBinding.editPassword.text.toString().ifBlank { null }
+                    exportPdf(name, a4, quality, password)
+                }
+                .create()
+            exportOptionsDialog = dialog
+            dialog.show()
+        }
+    }
+
+    private fun exportPdf(name: String, a4: Boolean, quality: Int, password: String?) {
+        if (exporting) return
+        exporting = true
+        binding.btnExport.isEnabled = false
+
+        // Non-cancellable progress: dismissing it mid-write would only hide the failure.
+        val progress = AlertDialog.Builder(this)
+            .setTitle(R.string.export_title)
+            .setView(DialogExportProgressBinding.inflate(layoutInflater).root)
+            .setCancelable(false)
+            .create()
+        exportDialog = progress
+        progress.show()
+
+        lifecycleScope.launch {
+            try {
+                // Letters and digits of any script survive; path-hostile characters collapse.
+                val safeName = name.replace(Regex("[^\\p{L}\\p{N} _-]"), "_")
+                val output = PdfExporter.uniqueOutput(app.paths.exportsDir, safeName)
+                PdfExporter.export(
+                    this@ReviewActivity,
+                    app.repository.pages(documentId),
+                    output,
+                    a4,
+                    quality,
+                    password
+                )
+                progress.dismiss()
+                Toast.makeText(this@ReviewActivity, R.string.export_done, Toast.LENGTH_SHORT).show()
+                openPdf(output)
+            } catch (cancelled: CancellationException) {
+                // Rotation or exit cancelled the export; PdfExporter already deleted the partial
+                // file, and onDestroy dismissed the progress dialog.
+                throw cancelled
+            } catch (error: Exception) {
+                progress.dismiss()
+                Toast.makeText(this@ReviewActivity, R.string.export_failed, Toast.LENGTH_LONG)
+                    .show()
+            } finally {
+                if (exportDialog === progress) exportDialog = null
+                exporting = false
+                binding.btnExport.isEnabled = true
+            }
+        }
+    }
+
+    private fun openPdf(file: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/pdf")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // No PDF viewer installed is a normal outcome, not a crash.
+        runCatching { startActivity(intent) }
     }
 }

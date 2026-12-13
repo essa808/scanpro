@@ -1,0 +1,140 @@
+package com.essa.scanpro.pdf
+
+import android.content.Context
+import android.graphics.Bitmap
+import com.essa.scanpro.data.db.PageEntity
+import com.essa.scanpro.imaging.PageRenderer
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * Renders pages through [PageRenderer] (decode -> rotate -> crop -> filter) and writes them into
+ * a PDF, one page per rendered bitmap.
+ */
+object PdfExporter {
+
+    /**
+     * Longest side each page is rendered at. 2000 px keeps an A4 page around 170 dpi, which stays
+     * readable without inflating the file the way a full sensor frame would.
+     */
+    const val RENDER_MAX_DIM = 2000
+
+    private const val A4_WIDTH = 595f
+    private const val A4_HEIGHT = 842f
+
+    // PDFBox-Android loads fonts/resources from its own assets and needs a Context once, before
+    // its first use. Guarded here so no caller has to sequence that itself.
+    @Volatile
+    private var resourcesReady = false
+
+    private fun ensureResources(context: Context) {
+        if (resourcesReady) return
+        synchronized(this) {
+            if (resourcesReady) return
+            PDFBoxResourceLoader.init(context.applicationContext)
+            resourcesReady = true
+        }
+    }
+
+    /**
+     * First free `<baseName>.pdf` in [directory]: an existing file is never overwritten, the new
+     * one gets a " (2)", " (3)", ... suffix instead. The caller still owns name sanitising.
+     */
+    fun uniqueOutput(directory: File, baseName: String): File {
+        val first = File(directory, "$baseName.pdf")
+        if (!first.exists()) return first
+        var index = 2
+        while (true) {
+            val candidate = File(directory, "$baseName ($index).pdf")
+            if (!candidate.exists()) return candidate
+            index++
+        }
+    }
+
+    /**
+     * Writes [pages] to [output] and returns it.
+     *
+     * A page that cannot be rendered fails the whole export instead of being skipped, so a PDF
+     * never silently loses pages. Every intermediate bitmap is recycled in a `finally`, and a
+     * failure (cancellation included) deletes whatever part of [output] was written.
+     */
+    suspend fun export(
+        context: Context,
+        pages: List<PageEntity>,
+        output: File,
+        a4: Boolean,
+        quality: Int,
+        password: String?
+    ): File = withContext(Dispatchers.IO) {
+        ensureResources(context)
+        val document = PDDocument()
+        try {
+            pages.forEach { page ->
+                // Cheap cancellation point: a rotated-away screen stops mid-document.
+                currentCoroutineContext().ensureActive()
+
+                val bitmap: Bitmap = PageRenderer.render(context, page, RENDER_MAX_DIM)
+                    ?: throw IllegalStateException("Page ${page.id} could not be rendered")
+
+                try {
+                    val jpeg = ByteArrayOutputStream().also { stream ->
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)) {
+                            "Could not encode page ${page.id} as JPEG"
+                        }
+                    }.toByteArray()
+
+                    val (pageWidth, pageHeight) = if (a4) {
+                        A4_WIDTH to A4_HEIGHT
+                    } else {
+                        PdfPageLayout.autoPageSize(bitmap.width, bitmap.height)
+                    }
+
+                    val pdfPage = PDPage(PDRectangle(pageWidth, pageHeight))
+                    document.addPage(pdfPage)
+                    val image = PDImageXObject.createFromByteArray(document, jpeg, "page")
+                    PDPageContentStream(document, pdfPage).use { stream ->
+                        val rect = PdfPageLayout.fit(
+                            bitmap.width, bitmap.height, pageWidth, pageHeight
+                        )
+                        stream.drawImage(image, rect.x, rect.y, rect.width, rect.height)
+                    }
+                } finally {
+                    // Runs even if encoding or the PDF write above threw.
+                    bitmap.recycle()
+                }
+            }
+
+            if (!password.isNullOrBlank()) {
+                val policy = StandardProtectionPolicy(password, password, AccessPermission())
+                document.protect(policy)
+            }
+
+            currentCoroutineContext().ensureActive()
+            output.parentFile?.mkdirs()
+            document.save(output)
+        } catch (t: Throwable) {
+            // Never leave a truncated PDF behind, even when we were cancelled mid-save.
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { output.delete() }
+            }
+            throw t
+        } finally {
+            // close() must not mask the failure already propagating out of the try block.
+            runCatching { document.close() }
+        }
+        output
+    }
+}
