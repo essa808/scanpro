@@ -64,6 +64,8 @@
     <string name="copied">تم النسخ</string>
     <string name="save_txt">حفظ TXT</string>
     <string name="txt_saved">تم حفظ الملف النصي</string>
+    <string name="ocr_failed">تعذر التعرف على النص</string>
+    <string name="txt_save_failed">تعذر حفظ الملف النصي</string>
     <string name="signature">توقيع</string>
     <string name="signature_new">رسم توقيع جديد</string>
     <string name="signature_choose">اختر توقيعاً</string>

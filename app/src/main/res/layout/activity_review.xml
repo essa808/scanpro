@@ -83,6 +83,14 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="4dp"
                 android:text="@string/export_pdf" />
+
+            <Button
+                android:id="@+id/btnOcr"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:text="@string/ocr" />
         </LinearLayout>
     </HorizontalScrollView>
 </LinearLayout>

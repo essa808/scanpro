@@ -27,8 +27,10 @@ import com.essa.scanpro.databinding.DialogExportBinding
 import com.essa.scanpro.databinding.DialogExportProgressBinding
 import com.essa.scanpro.imaging.ImageOps
 import com.essa.scanpro.imaging.QuadPoint
+import com.essa.scanpro.ocr.OcrEngine
 import com.essa.scanpro.pdf.PdfExporter
 import com.essa.scanpro.ui.capture.CaptureActivity
+import com.essa.scanpro.ui.ocr.OcrResultActivity
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,9 +66,13 @@ class ReviewActivity : AppCompatActivity() {
     private var deleteDialog: AlertDialog? = null
     private var exportOptionsDialog: AlertDialog? = null
     private var exportDialog: AlertDialog? = null
+    private var ocrDialog: AlertDialog? = null
 
     /** Re-entrancy guard: one export at a time, enforced through btnExport as well. */
     private var exporting = false
+
+    /** Same idea for OCR, which is slower still on its first (asset-copy) run. */
+    private var ocrRunning = false
 
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -100,6 +106,7 @@ class ReviewActivity : AppCompatActivity() {
             addPageLauncher.launch(intent)
         }
         binding.btnExport.setOnClickListener { showExportDialog() }
+        binding.btnOcr.setOnClickListener { runOcr() }
 
         // Chips must exist before the first load, since every reload syncs them to the page.
         setupFilterChips()
@@ -198,6 +205,8 @@ class ReviewActivity : AppCompatActivity() {
         exportOptionsDialog = null
         exportDialog?.dismiss()
         exportDialog = null
+        ocrDialog?.dismiss()
+        ocrDialog = null
         super.onDestroy()
     }
 
@@ -352,6 +361,47 @@ class ReviewActivity : AppCompatActivity() {
                 if (exportDialog === progress) exportDialog = null
                 exporting = false
                 binding.btnExport.isEnabled = true
+            }
+        }
+    }
+
+    private fun runOcr() {
+        if (ocrRunning) return
+        val page = currentPage() ?: return
+        ocrRunning = true
+        binding.btnOcr.isEnabled = false
+
+        // Non-cancellable progress: the recognition cannot be interrupted once it has started.
+        val progress = AlertDialog.Builder(this)
+            .setMessage(R.string.ocr_running)
+            .setCancelable(false)
+            .create()
+        ocrDialog = progress
+        progress.show()
+
+        lifecycleScope.launch {
+            try {
+                val text = OcrEngine.recognize(this@ReviewActivity, page)
+                progress.dismiss()
+                if (text.isBlank()) {
+                    Toast.makeText(this@ReviewActivity, R.string.ocr_empty, Toast.LENGTH_LONG).show()
+                } else {
+                    // Re-read the row so a crop or rotation written since the click survives.
+                    val fresh = app.repository.page(page.id) ?: page
+                    app.repository.updatePage(fresh.copy(ocrText = text))
+                    startActivity(OcrResultActivity.newIntent(this@ReviewActivity, text))
+                }
+            } catch (cancelled: CancellationException) {
+                // Rotation or exit cancelled the run; onDestroy dismissed the progress window.
+                throw cancelled
+            } catch (error: Throwable) {
+                // A failed engine init or unreadable page must not read as "no text found".
+                progress.dismiss()
+                Toast.makeText(this@ReviewActivity, R.string.ocr_failed, Toast.LENGTH_LONG).show()
+            } finally {
+                if (ocrDialog === progress) ocrDialog = null
+                ocrRunning = false
+                binding.btnOcr.isEnabled = true
             }
         }
     }
