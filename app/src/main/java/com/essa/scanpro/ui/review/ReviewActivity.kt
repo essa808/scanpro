@@ -13,6 +13,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
@@ -420,6 +422,13 @@ class ReviewActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            // A match-parent dialog draws edge to edge, so the Apply row would sit under the
+            // navigation bar and be unreachable; keep the content inside the system bars.
+            ViewCompat.setOnApplyWindowInsetsListener(dialogBinding.root) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
             dialogBinding.cropView.setBitmap(preview)
             val stored = PageCodecs.decodeCrop(page.crop)
             if (stored != null) {
