@@ -48,7 +48,6 @@ class DocumentRepository(
             sourceImages.take(MAX_PAGES).mapIndexed { index, source ->
                 val destination = paths.newPageFile(documentId)
                 source.copyTo(destination, overwrite = true)
-                if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
                 PageEntity(
                     id = UUID.randomUUID().toString(),
                     documentId = documentId,
@@ -57,6 +56,7 @@ class DocumentRepository(
                 )
             }
         } catch (t: Throwable) {
+            // The caller's cleanup owns the tmp sources, so they are left alone here.
             deleteDocumentDirQuietly(documentId)
             throw t
         }
@@ -78,6 +78,11 @@ class DocumentRepository(
         } catch (t: Throwable) {
             deleteDocumentDirQuietly(documentId)
             throw t
+        }
+        // Only now that the rows are durable may the tmp sources be dropped: deleting them
+        // earlier would lose the import if the transaction failed after the copy.
+        sourceImages.take(MAX_PAGES).forEach { source ->
+            if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
         }
         return documentId
     }
@@ -121,8 +126,10 @@ class DocumentRepository(
     }
 
     suspend fun deletePage(page: PageEntity) {
-        File(page.originalPath).delete()
+        // Row first, then the file, mirroring deleteDocument: no row ever points at a deleted
+        // file, and a failed delete leaves both halves consistent instead of a dangling page.
         dao.deletePage(page.id)
+        File(page.originalPath).delete()
         val remaining = dao.pages(page.documentId)
         remaining.forEachIndexed { index, item ->
             if (item.position != index) dao.updatePage(item.copy(position = index))

@@ -17,6 +17,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
 import com.essa.scanpro.R
 import com.essa.scanpro.ScanProApp
+import com.essa.scanpro.data.DocumentRepository
 import com.essa.scanpro.data.db.DocumentEntity
 import com.essa.scanpro.databinding.ActivityMainBinding
 import com.essa.scanpro.ui.capture.CaptureActivity
@@ -181,6 +182,15 @@ class MainActivity : AppCompatActivity() {
             if (files.isEmpty()) {
                 Toast.makeText(this@MainActivity, R.string.import_failed, Toast.LENGTH_LONG).show()
                 return@launch
+            }
+
+            // createDocument only takes the first MAX_PAGES; say so instead of dropping silently.
+            if (files.size > DocumentRepository.MAX_PAGES) {
+                Toast.makeText(
+                    this@MainActivity,
+                    R.string.duplicate_page_limit,
+                    Toast.LENGTH_LONG
+                ).show()
             }
 
             val documentId = try {

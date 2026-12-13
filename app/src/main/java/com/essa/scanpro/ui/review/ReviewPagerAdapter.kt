@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,11 +48,22 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
         val context = holder.binding.root.context
         holder.renderJob = scope.launch {
             val bitmap: Bitmap? = withContext(Dispatchers.IO) {
-                PageRenderer.render(context, page, 1600)
+                val rendered = PageRenderer.render(context, page, 1600)
+                // Cancellation lands here, after the decode: recycle instead of leaking it.
+                if (!isActive) {
+                    rendered?.recycle()
+                    null
+                } else {
+                    rendered
+                }
             }
-            // The holder may have been rebound while we were decoding.
-            if (holder.binding.pageImage.tag == page.id) {
-                holder.binding.pageImage.setImageBitmap(bitmap)
+            if (bitmap != null) {
+                // The holder may have been rebound while we were decoding.
+                if (holder.binding.pageImage.tag == page.id) {
+                    holder.binding.pageImage.setImageBitmap(bitmap)
+                } else {
+                    bitmap.recycle()
+                }
             }
         }
     }

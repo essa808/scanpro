@@ -91,6 +91,9 @@ class ReviewActivity : AppCompatActivity() {
      */
     private var pendingSignature: String? = null
 
+    /** Which page a freshly drawn signature is meant for, so a recreation cannot retarget it. */
+    private var signatureTargetPageId: String? = null
+
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { reloadPages() }
@@ -101,7 +104,8 @@ class ReviewActivity : AppCompatActivity() {
         val name = result.data?.getStringExtra(SignatureActivity.EXTRA_SIGNATURE_FILE)
         if (result.resultCode == RESULT_OK && name != null) {
             // Right after a recreation the adapter may still be empty: keep the name for later.
-            if (currentPage() == null) pendingSignature = name else applySignature(name)
+            val page = currentPage()
+            if (page == null) pendingSignature = name else applySignature(name, page)
         }
     }
 
@@ -114,6 +118,10 @@ class ReviewActivity : AppCompatActivity() {
             finish()
             return
         }
+
+        // A signature drawn across a recreation must still reach the page it was meant for.
+        pendingSignature = savedInstanceState?.getString("pendingSignature")
+        signatureTargetPageId = savedInstanceState?.getString("signatureTargetPageId")
 
         adapter = ReviewPagerAdapter()
         binding.pager.adapter = adapter
@@ -153,7 +161,9 @@ class ReviewActivity : AppCompatActivity() {
         binding.btnSignRemove.setOnClickListener {
             val page = currentPage() ?: return@setOnClickListener
             lifecycleScope.launch {
-                app.repository.updatePage(page.copy(signature = null))
+                // Re-read the row so a crop/rotation written since this snapshot survives.
+                val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
+                app.repository.updatePage(fresh.copy(signature = null))
                 reloadPages()
             }
         }
@@ -177,7 +187,11 @@ class ReviewActivity : AppCompatActivity() {
         updateSignatureControls()
         pendingSignature?.let { name ->
             pendingSignature = null
-            applySignature(name)
+            // Prefer the page the signature was drawn for over whatever is showing now.
+            val target = signatureTargetPageId?.let { id -> pages.firstOrNull { it.id == id } }
+                ?: currentPage()
+            signatureTargetPageId = null
+            if (target != null) applySignature(name, target)
         }
     }
 
@@ -269,9 +283,12 @@ class ReviewActivity : AppCompatActivity() {
             .setTitle(R.string.signature_choose)
             .setItems(labels.toTypedArray()) { _, which ->
                 if (which == 0) {
+                    // Remember the target: the drawing activity may outlive this instance.
+                    signatureTargetPageId = currentPage()?.id
                     signatureLauncher.launch(SignatureActivity.newIntent(this))
                 } else {
-                    applySignature(files[which - 1].name)
+                    val page = currentPage()
+                    if (page != null) applySignature(files[which - 1].name, page)
                 }
             }
             .create()
@@ -279,12 +296,14 @@ class ReviewActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun applySignature(fileName: String) {
-        val page = currentPage() ?: return
+    private fun applySignature(fileName: String, page: PageEntity?) {
+        if (page == null) return
         // Default placement: horizontally centred, low on the page, where a signature belongs.
         val overlay = SignatureOverlayData(0.5f, 0.6f, 0.4f, 0f, fileName)
         lifecycleScope.launch {
-            app.repository.updatePage(page.copy(signature = PageCodecs.encodeSignature(overlay)))
+            // Re-read the row so a crop/rotation written since this snapshot survives.
+            val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
+            app.repository.updatePage(fresh.copy(signature = PageCodecs.encodeSignature(overlay)))
             reloadPages()
         }
     }
@@ -300,7 +319,9 @@ class ReviewActivity : AppCompatActivity() {
         }
         val updated = transform(overlay)
         lifecycleScope.launch {
-            app.repository.updatePage(page.copy(signature = PageCodecs.encodeSignature(updated)))
+            // Re-read the row so a crop/rotation written since this snapshot survives.
+            val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
+            app.repository.updatePage(fresh.copy(signature = PageCodecs.encodeSignature(updated)))
             reloadPages()
         }
     }
@@ -326,6 +347,13 @@ class ReviewActivity : AppCompatActivity() {
 
     private fun rotateSignature(delta: Float) {
         updateSignature { current -> current.copy(rotation = current.rotation + delta) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Both halves travel together: a target without a name would apply nothing.
+        outState.putString("pendingSignature", pendingSignature)
+        outState.putString("signatureTargetPageId", signatureTargetPageId)
     }
 
     override fun onDestroy() {
@@ -372,7 +400,10 @@ class ReviewActivity : AppCompatActivity() {
             dialogBinding.btnApplyCrop.setOnClickListener {
                 val fractions = dialogBinding.cropView.fractions()
                 lifecycleScope.launch {
-                    app.repository.updatePage(page.copy(crop = PageCodecs.encodeCrop(fractions)))
+                    // Re-read the row so a rotation or filter written since the dialog opened
+                    // survives instead of being overwritten by this pre-decode snapshot.
+                    val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
+                    app.repository.updatePage(fresh.copy(crop = PageCodecs.encodeCrop(fractions)))
                     dialog.dismiss()
                     reloadPages()
                 }
@@ -384,10 +415,13 @@ class ReviewActivity : AppCompatActivity() {
 
     private fun rotateCurrentPage() {
         val page = currentPage() ?: return
+        // A carried signature has to turn with the content or it lands in the wrong place.
+        val rotatedOverlay = PageCodecs.decodeSignature(page.signature)?.let(OverlayMath::rotated)
         // Crop fractions refer to the rotated dimensions, so they cannot survive a new angle.
         val rotated = page.copy(
             rotation = (page.rotation + 90) % 360,
-            crop = null
+            crop = null,
+            signature = rotatedOverlay?.let(PageCodecs::encodeSignature)
         )
         lifecycleScope.launch {
             app.repository.updatePage(rotated)
