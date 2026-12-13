@@ -40,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.max
+import kotlin.math.min
 
 class ReviewActivity : AppCompatActivity() {
 
@@ -78,6 +80,12 @@ class ReviewActivity : AppCompatActivity() {
     /** Same idea for OCR, which is slower still on its first (asset-copy) run. */
     private var ocrRunning = false
 
+    /**
+     * A freshly drawn signature can come back before the adapter has any page (recreation), so it
+     * is parked here and applied once the first reload has populated the pager.
+     */
+    private var pendingSignature: String? = null
+
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { reloadPages() }
@@ -86,7 +94,10 @@ class ReviewActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val name = result.data?.getStringExtra(SignatureActivity.EXTRA_SIGNATURE_FILE)
-        if (result.resultCode == RESULT_OK && name != null) applySignature(name)
+        if (result.resultCode == RESULT_OK && name != null) {
+            // Right after a recreation the adapter may still be empty: keep the name for later.
+            if (currentPage() == null) pendingSignature = name else applySignature(name)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -158,6 +169,10 @@ class ReviewActivity : AppCompatActivity() {
         adapter.submit(pages)
         syncFilterChips()
         updateSignatureControls()
+        pendingSignature?.let { name ->
+            pendingSignature = null
+            applySignature(name)
+        }
     }
 
     private fun reloadPages() {
@@ -274,7 +289,7 @@ class ReviewActivity : AppCompatActivity() {
         val page = currentPage() ?: return
         val overlay = PageCodecs.decodeSignature(page.signature)
         if (overlay == null) {
-            Toast.makeText(this, R.string.signature_choose, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.signature_add_first, Toast.LENGTH_SHORT).show()
             return
         }
         val updated = transform(overlay)
@@ -286,8 +301,14 @@ class ReviewActivity : AppCompatActivity() {
 
     private fun nudgeSignature(dx: Float, dy: Float) {
         updateSignature { current ->
-            val (x, y) = OverlayMath.clampFractions(current.xFrac + dx, current.yFrac + dy)
-            current.copy(xFrac = x, yFrac = y)
+            val (cx, cy) = OverlayMath.clampFractions(current.xFrac + dx, current.yFrac + dy)
+            // Keep the whole box on the page: the centre cannot come closer to an edge than half
+            // the overlay width. min/max also keeps the range valid for a corrupt widthFrac > 1.
+            val half = current.widthFrac / 2f
+            current.copy(
+                xFrac = cx.coerceIn(min(half, 1f - half), max(half, 1f - half)),
+                yFrac = cy
+            )
         }
     }
 

@@ -72,9 +72,15 @@
     <string name="signature_none">لا توجد توقيعات محفوظة</string>
     <string name="signature_clear">مسح</string>
     <string name="signature_saved">تم حفظ التوقيع</string>
+    <string name="signature_save_failed">تعذر حفظ التوقيع</string>
+    <string name="signature_add_first">أضف توقيعاً أولاً</string>
     <string name="signature_remove">إزالة التوقيع</string>
     <string name="sign_rotate_left">تدوير لليسار</string>
     <string name="sign_rotate_right">تدوير لليمين</string>
+    <string name="sign_move_up">تحريك التوقيع لأعلى</string>
+    <string name="sign_move_down">تحريك التوقيع لأسفل</string>
+    <string name="sign_move_left">تحريك التوقيع لليسار</string>
+    <string name="sign_move_right">تحريك التوقيع لليمين</string>
     <string name="share">مشاركة</string>
     <string name="share_pdf">مشاركة PDF</string>
     <string name="share_text">مشاركة النص</string>

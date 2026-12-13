@@ -6,9 +6,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 class SignatureCanvasView @JvmOverloads constructor(
     context: Context,
@@ -29,14 +33,29 @@ class SignatureCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
+    /**
+     * The drawn ink only, padded by half a stroke: the view itself is mostly empty space, and
+     * saving that would scale the overlay down and push it off-centre on the page.
+     */
     fun toBitmap(): Bitmap {
+        val bounds = RectF()
+        path.computeBounds(bounds, true)
+        val pad = paint.strokeWidth / 2f + 1f
+        val left = max(0f, bounds.left - pad)
+        val top = max(0f, bounds.top - pad)
+        val right = min(width.toFloat(), bounds.right + pad)
+        val bottom = min(height.toFloat(), bounds.bottom + pad)
+        if (path.isEmpty || right <= left || bottom <= top) {
+            // An empty canvas still has to yield a valid PNG; 1x1 transparent is the cheapest.
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         val bitmap = Bitmap.createBitmap(
-            width.coerceAtLeast(1),
-            height.coerceAtLeast(1),
+            (right - left).roundToInt().coerceAtLeast(1),
+            (bottom - top).roundToInt().coerceAtLeast(1),
             Bitmap.Config.ARGB_8888
         )
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.TRANSPARENT)
+        canvas.translate(-left, -top)
         canvas.drawPath(path, paint)
         return bitmap
     }
