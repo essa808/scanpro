@@ -7,7 +7,9 @@ data class SignatureOverlayData(
     val yFrac: Float,
     val widthFrac: Float,
     val rotation: Float,
-    val fileName: String
+    val fileName: String,
+    /** ARGB ink tint; 0 keeps the pixels exactly as stored in the PNG. */
+    val color: Int = 0
 )
 
 object PageCodecs {
@@ -41,17 +43,22 @@ object PageCodecs {
     fun toPixels(points: List<QuadPoint>, width: Int, height: Int): List<QuadPoint> =
         points.map { QuadPoint(it.x * width, it.y * height) }
 
-    fun encodeSignature(data: SignatureOverlayData): String =
-        "${data.xFrac},${data.yFrac},${data.widthFrac},${data.rotation},${data.fileName}"
+    fun encodeSignature(data: SignatureOverlayData): String {
+        val base = "${data.xFrac},${data.yFrac},${data.widthFrac},${data.rotation},${data.fileName}"
+        // Older payloads (5 fields) mean "keep the PNG colour", which is exactly colour 0.
+        return if (data.color == 0) base else "$base,${data.color}"
+    }
 
     fun decodeSignature(raw: String?): SignatureOverlayData? {
         if (raw.isNullOrBlank()) return null
-        val parts = raw.split(",", limit = 5)
-        if (parts.size != 5) return null
+        val parts = raw.split(",", limit = 6)
+        if (parts.size != 5 && parts.size != 6) return null
         val x = parts[0].toFloatOrNull() ?: return null
         val y = parts[1].toFloatOrNull() ?: return null
         val width = parts[2].toFloatOrNull() ?: return null
         val rotation = parts[3].toFloatOrNull() ?: return null
-        return SignatureOverlayData(x, y, width, rotation, parts[4])
+        // A damaged colour token must not hide the signature: fall back to the PNG's own ink.
+        val color = if (parts.size == 6) parts[5].toIntOrNull() ?: 0 else 0
+        return SignatureOverlayData(x, y, width, rotation, parts[4], color)
     }
 }

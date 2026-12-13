@@ -7,4 +7,8 @@
     <color name="black">#FF000000</color>
     <color name="scrim">#99000000</color>
     <color name="page_background">#FFF5F6F8</color>
+    <color name="ink_black">#FF000000</color>
+    <color name="ink_blue">#FF1565C0</color>
+    <color name="ink_red">#FFC62828</color>
+    <color name="ink_green">#FF2E7D32</color>
 </resources>

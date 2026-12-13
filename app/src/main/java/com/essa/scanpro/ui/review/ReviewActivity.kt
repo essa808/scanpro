@@ -26,6 +26,7 @@ import com.essa.scanpro.databinding.ActivityReviewBinding
 import com.essa.scanpro.databinding.DialogCropBinding
 import com.essa.scanpro.databinding.DialogExportBinding
 import com.essa.scanpro.databinding.DialogExportProgressBinding
+import com.essa.scanpro.imaging.DocumentDetector
 import com.essa.scanpro.imaging.ImageOps
 import com.essa.scanpro.imaging.QuadPoint
 import com.essa.scanpro.ocr.OcrEngine
@@ -94,6 +95,9 @@ class ReviewActivity : AppCompatActivity() {
     /** Which page a freshly drawn signature is meant for, so a recreation cannot retarget it. */
     private var signatureTargetPageId: String? = null
 
+    /** Ink colour returned with a freshly drawn signature; 0 means "as stored in the PNG". */
+    private var pendingSignatureColor = 0
+
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { reloadPages() }
@@ -102,10 +106,16 @@ class ReviewActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val name = result.data?.getStringExtra(SignatureActivity.EXTRA_SIGNATURE_FILE)
+        val color = result.data?.getIntExtra(SignatureActivity.EXTRA_SIGNATURE_COLOR, 0) ?: 0
         if (result.resultCode == RESULT_OK && name != null) {
-            // Right after a recreation the adapter may still be empty: keep the name for later.
+            // Right after a recreation the adapter may still be empty: keep these for later.
             val page = currentPage()
-            if (page == null) pendingSignature = name else applySignature(name, page)
+            if (page == null) {
+                pendingSignature = name
+                pendingSignatureColor = color
+            } else {
+                applySignature(name, page, color)
+            }
         }
     }
 
@@ -122,6 +132,7 @@ class ReviewActivity : AppCompatActivity() {
         // A signature drawn across a recreation must still reach the page it was meant for.
         pendingSignature = savedInstanceState?.getString("pendingSignature")
         signatureTargetPageId = savedInstanceState?.getString("signatureTargetPageId")
+        pendingSignatureColor = savedInstanceState?.getInt("pendingSignatureColor", 0) ?: 0
 
         adapter = ReviewPagerAdapter()
         binding.pager.adapter = adapter
@@ -158,6 +169,16 @@ class ReviewActivity : AppCompatActivity() {
         binding.btnSignBigger.setOnClickListener { scaleSignature(0.05f) }
         binding.btnSignRotateLeft.setOnClickListener { rotateSignature(-15f) }
         binding.btnSignRotateRight.setOnClickListener { rotateSignature(15f) }
+        binding.btnSignColorBlack.setOnClickListener { setSignatureColor(android.graphics.Color.BLACK) }
+        binding.btnSignColorBlue.setOnClickListener {
+            setSignatureColor(android.graphics.Color.parseColor("#1565C0"))
+        }
+        binding.btnSignColorRed.setOnClickListener {
+            setSignatureColor(android.graphics.Color.parseColor("#C62828"))
+        }
+        binding.btnSignColorGreen.setOnClickListener {
+            setSignatureColor(android.graphics.Color.parseColor("#2E7D32"))
+        }
         binding.btnSignRemove.setOnClickListener {
             val page = currentPage() ?: return@setOnClickListener
             lifecycleScope.launch {
@@ -187,11 +208,13 @@ class ReviewActivity : AppCompatActivity() {
         updateSignatureControls()
         pendingSignature?.let { name ->
             pendingSignature = null
+            val color = pendingSignatureColor
+            pendingSignatureColor = 0
             // Prefer the page the signature was drawn for over whatever is showing now.
             val target = signatureTargetPageId?.let { id -> pages.firstOrNull { it.id == id } }
                 ?: currentPage()
             signatureTargetPageId = null
-            if (target != null) applySignature(name, target)
+            if (target != null) applySignature(name, target, color)
         }
     }
 
@@ -296,10 +319,10 @@ class ReviewActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun applySignature(fileName: String, page: PageEntity?) {
+    private fun applySignature(fileName: String, page: PageEntity?, color: Int = 0) {
         if (page == null) return
         // Default placement: horizontally centred, low on the page, where a signature belongs.
-        val overlay = SignatureOverlayData(0.5f, 0.6f, 0.4f, 0f, fileName)
+        val overlay = SignatureOverlayData(0.5f, 0.6f, 0.4f, 0f, fileName, color)
         lifecycleScope.launch {
             // Re-read the row so a crop/rotation written since this snapshot survives.
             val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
@@ -349,6 +372,12 @@ class ReviewActivity : AppCompatActivity() {
         updateSignature { current -> current.copy(rotation = current.rotation + delta) }
     }
 
+    /** Re-tints the overlay ink; black maps to 0, which means "keep the PNG as drawn". */
+    private fun setSignatureColor(color: Int) {
+        val stored = if (color == android.graphics.Color.BLACK) 0 else color
+        updateSignature { current -> current.copy(color = stored) }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         // Both halves travel together: a target without a name would apply nothing.
@@ -392,10 +421,34 @@ class ReviewActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             dialogBinding.cropView.setBitmap(preview)
-            // Seed the stored crop (or the full frame) so re-cropping never trims by default.
-            dialogBinding.cropView.setInitialQuad(
-                PageCodecs.decodeCrop(page.crop) ?: FULL_FRAME_QUAD
-            )
+            val stored = PageCodecs.decodeCrop(page.crop)
+            if (stored != null) {
+                dialogBinding.cropView.setInitialQuad(stored)
+            } else {
+                // No stored crop yet: suggest the detected page border, else the full frame.
+                dialogBinding.cropView.setInitialQuad(FULL_FRAME_QUAD)
+                val detected = withContext(Dispatchers.IO) { DocumentDetector.detect(preview) }
+                if (detected != null) dialogBinding.cropView.setInitialQuad(detected)
+            }
+            dialogBinding.btnResetCrop.setOnClickListener {
+                dialogBinding.cropView.setInitialQuad(FULL_FRAME_QUAD)
+            }
+            dialogBinding.btnDetectCrop.setOnClickListener {
+                dialogBinding.btnDetectCrop.isEnabled = false
+                lifecycleScope.launch {
+                    val detected = withContext(Dispatchers.IO) { DocumentDetector.detect(preview) }
+                    if (detected != null) {
+                        dialogBinding.cropView.setInitialQuad(detected)
+                    } else {
+                        Toast.makeText(
+                            this@ReviewActivity,
+                            R.string.detect_failed,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    dialogBinding.btnDetectCrop.isEnabled = true
+                }
+            }
             dialogBinding.btnCancelCrop.setOnClickListener { dialog.dismiss() }
             dialogBinding.btnApplyCrop.setOnClickListener {
                 val fractions = dialogBinding.cropView.fractions()

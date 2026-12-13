@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import com.essa.scanpro.data.FilterType
 import com.essa.scanpro.data.PageCodecs
@@ -67,7 +69,7 @@ object PageRenderer {
             placement.centerX + placement.width / 2f,
             placement.centerY + placement.height / 2f
         )
-        canvas.drawBitmap(signature, null, rect, Paint(Paint.FILTER_BITMAP_FLAG))
+        canvas.drawBitmap(signature, null, rect, signaturePaint(overlay.color))
         canvas.restore()
         // The composite owns the pixels from here on; both inputs are dead.
         signature.recycle()
@@ -78,4 +80,10 @@ object PageRenderer {
     /** Unknown stored filter names degrade to [FilterType.ORIGINAL] instead of throwing. */
     private fun filterTypeOf(stored: String): FilterType =
         FilterType.entries.firstOrNull { it.name == stored } ?: FilterType.ORIGINAL
+
+    /** Recolours the ink (the PNG's alpha is the mask) when the overlay carries a colour. */
+    private fun signaturePaint(color: Int): Paint =
+        Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            if (color != 0) colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+        }
 }

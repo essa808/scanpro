@@ -127,6 +127,52 @@
                 android:layout_weight="1"
                 android:text="@string/signature_remove" />
         </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnSignColorBlack"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/color_black"
+                android:text="●"
+                android:textColor="@color/ink_black" />
+
+            <Button
+                android:id="@+id/btnSignColorBlue"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/color_blue"
+                android:text="●"
+                android:textColor="@color/ink_blue" />
+
+            <Button
+                android:id="@+id/btnSignColorRed"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/color_red"
+                android:text="●"
+                android:textColor="@color/ink_red" />
+
+            <Button
+                android:id="@+id/btnSignColorGreen"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/color_green"
+                android:text="●"
+                android:textColor="@color/ink_green" />
+        </LinearLayout>
     </LinearLayout>
 
     <HorizontalScrollView

@@ -101,4 +101,10 @@
     <string name="doc_created">تم إنشاء المستند</string>
     <string name="duplicate_page_limit">وصلت للحد الأقصى 100 صفحة</string>
     <string name="saving">جاري الحفظ…</string>
+    <string name="auto_detect">كشف تلقائي</string>
+    <string name="detect_failed">لم يتم العثور على حدود واضحة، حرّك الزوايا يدويًا</string>
+    <string name="color_black">أسود</string>
+    <string name="color_blue">أزرق</string>
+    <string name="color_red">أحمر</string>
+    <string name="color_green">أخضر</string>
 </resources>

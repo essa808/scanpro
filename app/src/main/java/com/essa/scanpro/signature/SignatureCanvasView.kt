@@ -33,6 +33,10 @@ class SignatureCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setStrokeColor(color: Int) {
+        paint.color = color
+    }
+
     /**
      * The drawn ink only, padded by half a stroke: the view itself is mostly empty space, and
      * saving that would scale the overlay down and push it off-centre on the page.

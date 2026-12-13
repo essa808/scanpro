@@ -101,4 +101,10 @@
     <string name="doc_created">Document created</string>
     <string name="duplicate_page_limit">Page limit of 100 reached</string>
     <string name="saving">Saving…</string>
+    <string name="auto_detect">Auto-detect</string>
+    <string name="detect_failed">No clear border found, drag the corners manually</string>
+    <string name="color_black">Black</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_red">Red</string>
+    <string name="color_green">Green</string>
 </resources>
