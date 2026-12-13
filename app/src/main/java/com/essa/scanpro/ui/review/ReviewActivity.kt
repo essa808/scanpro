@@ -308,7 +308,6 @@ class ReviewActivity : AppCompatActivity() {
 
         // Non-cancellable progress: dismissing it mid-write would only hide the failure.
         val progress = AlertDialog.Builder(this)
-            .setTitle(R.string.export_title)
             .setView(DialogExportProgressBinding.inflate(layoutInflater).root)
             .setCancelable(false)
             .create()
@@ -318,8 +317,14 @@ class ReviewActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 // Letters and digits of any script survive; path-hostile characters collapse.
+                // The cap keeps multi-byte titles inside the filesystem's name limit.
                 val safeName = name.replace(Regex("[^\\p{L}\\p{N} _-]"), "_")
-                val output = PdfExporter.uniqueOutput(app.paths.exportsDir, safeName)
+                    .take(60)
+                    .trim()
+                    .ifEmpty { getString(R.string.untitled) }
+                val output = withContext(Dispatchers.IO) {
+                    PdfExporter.uniqueOutput(app.paths.exportsDir, safeName)
+                }
                 PdfExporter.export(
                     this@ReviewActivity,
                     app.repository.pages(documentId),
@@ -335,7 +340,7 @@ class ReviewActivity : AppCompatActivity() {
                 // Rotation or exit cancelled the export; PdfExporter already deleted the partial
                 // file, and onDestroy dismissed the progress dialog.
                 throw cancelled
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 progress.dismiss()
                 Toast.makeText(this@ReviewActivity, R.string.export_failed, Toast.LENGTH_LONG)
                     .show()
@@ -348,11 +353,16 @@ class ReviewActivity : AppCompatActivity() {
     }
 
     private fun openPdf(file: File) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/pdf")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         // No PDF viewer installed is a normal outcome, not a crash.
-        runCatching { startActivity(intent) }
+        val launched = runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/pdf")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(intent)
+        }.isSuccess
+        if (!launched) {
+            Toast.makeText(this, R.string.no_pdf_viewer, Toast.LENGTH_LONG).show()
+        }
     }
 }

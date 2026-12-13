@@ -69,7 +69,8 @@ object PdfExporter {
      *
      * A page that cannot be rendered fails the whole export instead of being skipped, so a PDF
      * never silently loses pages. Every intermediate bitmap is recycled in a `finally`, and a
-     * failure (cancellation included) deletes whatever part of [output] was written.
+     * failure (cancellation included) removes the `.part` side file; [output] itself is only
+     * renamed into place after a complete save.
      */
     suspend fun export(
         context: Context,
@@ -119,18 +120,25 @@ object PdfExporter {
 
             if (!password.isNullOrBlank()) {
                 val policy = StandardProtectionPolicy(password, password, AccessPermission())
-                // PDFBox defaults to 40-bit RC4; 128-bit AES is the modern minimum viewers accept.
-                policy.encryptionKeyLength = 128
+                // 256-bit keys select revision 6 (AES-256), which also encodes the password as
+                // UTF-8; the 128-bit path would be RC4 and mangle non-Latin passwords to '?'.
+                policy.encryptionKeyLength = 256
                 document.protect(policy)
             }
 
             currentCoroutineContext().ensureActive()
             output.parentFile?.mkdirs()
-            document.save(output)
+            // Save to a side file and rename, so a cancelled or failed write can never leave a
+            // truncated PDF at the final path (or delete a complete one written earlier).
+            val partial = File(output.parentFile, "${output.name}.part")
+            document.save(partial)
+            if (!partial.renameTo(output)) {
+                partial.delete()
+                throw java.io.IOException("Could not finalize ${output.name}")
+            }
         } catch (t: Throwable) {
-            // Never leave a truncated PDF behind, even when we were cancelled mid-save.
             withContext(NonCancellable + Dispatchers.IO) {
-                runCatching { output.delete() }
+                runCatching { File(output.parentFile, "${output.name}.part").delete() }
             }
             throw t
         } finally {
