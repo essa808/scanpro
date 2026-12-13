@@ -20,6 +20,7 @@ import com.essa.scanpro.R
 import com.essa.scanpro.ScanProApp
 import com.essa.scanpro.data.FilterType
 import com.essa.scanpro.data.PageCodecs
+import com.essa.scanpro.data.SignatureOverlayData
 import com.essa.scanpro.data.db.PageEntity
 import com.essa.scanpro.databinding.ActivityReviewBinding
 import com.essa.scanpro.databinding.DialogCropBinding
@@ -29,8 +30,10 @@ import com.essa.scanpro.imaging.ImageOps
 import com.essa.scanpro.imaging.QuadPoint
 import com.essa.scanpro.ocr.OcrEngine
 import com.essa.scanpro.pdf.PdfExporter
+import com.essa.scanpro.signature.OverlayMath
 import com.essa.scanpro.ui.capture.CaptureActivity
 import com.essa.scanpro.ui.ocr.OcrResultActivity
+import com.essa.scanpro.ui.signature.SignatureActivity
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +70,7 @@ class ReviewActivity : AppCompatActivity() {
     private var exportOptionsDialog: AlertDialog? = null
     private var exportDialog: AlertDialog? = null
     private var ocrDialog: AlertDialog? = null
+    private var signaturePickerDialog: AlertDialog? = null
 
     /** Re-entrancy guard: one export at a time, enforced through btnExport as well. */
     private var exporting = false
@@ -77,6 +81,13 @@ class ReviewActivity : AppCompatActivity() {
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { reloadPages() }
+
+    private val signatureLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val name = result.data?.getStringExtra(SignatureActivity.EXTRA_SIGNATURE_FILE)
+        if (result.resultCode == RESULT_OK && name != null) applySignature(name)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,6 +107,12 @@ class ReviewActivity : AppCompatActivity() {
                 syncFilterChips(position)
             }
         })
+        binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                // The placement controls only make sense on a page that carries a signature.
+                updateSignatureControls()
+            }
+        })
 
         binding.btnCrop.setOnClickListener { currentPage()?.let(::showCropDialog) }
         binding.btnRotate.setOnClickListener { rotateCurrentPage() }
@@ -107,6 +124,22 @@ class ReviewActivity : AppCompatActivity() {
         }
         binding.btnExport.setOnClickListener { showExportDialog() }
         binding.btnOcr.setOnClickListener { runOcr() }
+        binding.btnSignature.setOnClickListener { showSignaturePicker() }
+        binding.btnSignUp.setOnClickListener { nudgeSignature(0f, -0.03f) }
+        binding.btnSignDown.setOnClickListener { nudgeSignature(0f, 0.03f) }
+        binding.btnSignLeftMove.setOnClickListener { nudgeSignature(-0.03f, 0f) }
+        binding.btnSignRightMove.setOnClickListener { nudgeSignature(0.03f, 0f) }
+        binding.btnSignSmaller.setOnClickListener { scaleSignature(-0.05f) }
+        binding.btnSignBigger.setOnClickListener { scaleSignature(0.05f) }
+        binding.btnSignRotateLeft.setOnClickListener { rotateSignature(-15f) }
+        binding.btnSignRotateRight.setOnClickListener { rotateSignature(15f) }
+        binding.btnSignRemove.setOnClickListener {
+            val page = currentPage() ?: return@setOnClickListener
+            lifecycleScope.launch {
+                app.repository.updatePage(page.copy(signature = null))
+                reloadPages()
+            }
+        }
 
         // Chips must exist before the first load, since every reload syncs them to the page.
         setupFilterChips()
@@ -124,6 +157,7 @@ class ReviewActivity : AppCompatActivity() {
         }
         adapter.submit(pages)
         syncFilterChips()
+        updateSignatureControls()
     }
 
     private fun reloadPages() {
@@ -196,6 +230,77 @@ class ReviewActivity : AppCompatActivity() {
         }
     }
 
+    /** Keeps the placement row visible only on a page that actually carries a signature. */
+    private fun updateSignatureControls() {
+        binding.signActions.visibility =
+            if (currentPage()?.signature != null) View.VISIBLE else View.GONE
+    }
+
+    private fun showSignaturePicker() {
+        // Newest first, since a freshly drawn signature is the one most likely wanted.
+        val files = app.paths.signaturesDir.listFiles()
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+        val labels = files.map { it.name }.toMutableList()
+        labels.add(0, getString(R.string.signature_new))
+        signaturePickerDialog?.dismiss()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.signature_choose)
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    signatureLauncher.launch(SignatureActivity.newIntent(this))
+                } else {
+                    applySignature(files[which - 1].name)
+                }
+            }
+            .create()
+        signaturePickerDialog = dialog
+        dialog.show()
+    }
+
+    private fun applySignature(fileName: String) {
+        val page = currentPage() ?: return
+        // Default placement: horizontally centred, low on the page, where a signature belongs.
+        val overlay = SignatureOverlayData(0.5f, 0.6f, 0.4f, 0f, fileName)
+        lifecycleScope.launch {
+            app.repository.updatePage(page.copy(signature = PageCodecs.encodeSignature(overlay)))
+            reloadPages()
+        }
+    }
+
+    private fun updateSignature(
+        transform: (SignatureOverlayData) -> SignatureOverlayData
+    ) {
+        val page = currentPage() ?: return
+        val overlay = PageCodecs.decodeSignature(page.signature)
+        if (overlay == null) {
+            Toast.makeText(this, R.string.signature_choose, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val updated = transform(overlay)
+        lifecycleScope.launch {
+            app.repository.updatePage(page.copy(signature = PageCodecs.encodeSignature(updated)))
+            reloadPages()
+        }
+    }
+
+    private fun nudgeSignature(dx: Float, dy: Float) {
+        updateSignature { current ->
+            val (x, y) = OverlayMath.clampFractions(current.xFrac + dx, current.yFrac + dy)
+            current.copy(xFrac = x, yFrac = y)
+        }
+    }
+
+    private fun scaleSignature(delta: Float) {
+        updateSignature { current ->
+            current.copy(widthFrac = (current.widthFrac + delta).coerceIn(0.1f, 0.9f))
+        }
+    }
+
+    private fun rotateSignature(delta: Float) {
+        updateSignature { current -> current.copy(rotation = current.rotation + delta) }
+    }
+
     override fun onDestroy() {
         cropDialog?.dismiss()
         cropDialog = null
@@ -207,6 +312,8 @@ class ReviewActivity : AppCompatActivity() {
         exportDialog = null
         ocrDialog?.dismiss()
         ocrDialog = null
+        signaturePickerDialog?.dismiss()
+        signaturePickerDialog = null
         super.onDestroy()
     }
 
