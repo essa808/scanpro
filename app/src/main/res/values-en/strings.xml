@@ -77,6 +77,8 @@
     <string name="signature_remove">Remove signature</string>
     <string name="sign_rotate_left">Rotate left</string>
     <string name="sign_rotate_right">Rotate right</string>
+    <string name="sign_smaller">Smaller</string>
+    <string name="sign_bigger">Bigger</string>
     <string name="sign_move_up">Move signature up</string>
     <string name="sign_move_down">Move signature down</string>
     <string name="sign_move_left">Move signature left</string>

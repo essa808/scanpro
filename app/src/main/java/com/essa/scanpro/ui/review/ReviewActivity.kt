@@ -100,6 +100,13 @@ class ReviewActivity : AppCompatActivity() {
     /** Ink colour returned with a freshly drawn signature; 0 means "as stored in the PNG". */
     private var pendingSignatureColor = 0
 
+    /**
+     * Newest placement that is not yet reflected in the adapter. Rapid taps build on it so each
+     * one counts even while the previous write is still in flight.
+     */
+    private var pendingSignatureEdit: SignatureOverlayData? = null
+    private var pendingSignatureEditPageId: String? = null
+
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { reloadPages() }
@@ -183,6 +190,8 @@ class ReviewActivity : AppCompatActivity() {
         }
         binding.btnSignRemove.setOnClickListener {
             val page = currentPage() ?: return@setOnClickListener
+            pendingSignatureEdit = null
+            pendingSignatureEditPageId = null
             lifecycleScope.launch {
                 // Re-read the row so a crop/rotation written since this snapshot survives.
                 val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
@@ -323,6 +332,9 @@ class ReviewActivity : AppCompatActivity() {
 
     private fun applySignature(fileName: String, page: PageEntity?, color: Int = 0) {
         if (page == null) return
+        // A new signature replaces the old one, so any unsaved placement belongs to the old one.
+        pendingSignatureEdit = null
+        pendingSignatureEditPageId = null
         // Default placement: horizontally centred, low on the page, where a signature belongs.
         val overlay = SignatureOverlayData(0.5f, 0.6f, 0.4f, 0f, fileName, color)
         lifecycleScope.launch {
@@ -337,17 +349,27 @@ class ReviewActivity : AppCompatActivity() {
         transform: (SignatureOverlayData) -> SignatureOverlayData
     ) {
         val page = currentPage() ?: return
-        val overlay = PageCodecs.decodeSignature(page.signature)
+        // The stored row goes stale between a tap and the adapter reload, so follow the local
+        // pending value while it belongs to this page.
+        val overlay = pendingSignatureEdit.takeIf { pendingSignatureEditPageId == page.id }
+            ?: PageCodecs.decodeSignature(page.signature)
         if (overlay == null) {
             Toast.makeText(this, R.string.signature_add_first, Toast.LENGTH_SHORT).show()
             return
         }
         val updated = transform(overlay)
+        pendingSignatureEdit = updated
+        pendingSignatureEditPageId = page.id
         lifecycleScope.launch {
             // Re-read the row so a crop/rotation written since this snapshot survives.
             val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
             app.repository.updatePage(fresh.copy(signature = PageCodecs.encodeSignature(updated)))
-            reloadPages()
+            reloadPagesNow()
+            // A newer tap may have arrived during the write; only clear when nothing is pending.
+            if (pendingSignatureEdit == updated) {
+                pendingSignatureEdit = null
+                pendingSignatureEditPageId = null
+            }
         }
     }
 
@@ -477,6 +499,9 @@ class ReviewActivity : AppCompatActivity() {
 
     private fun rotateCurrentPage() {
         val page = currentPage() ?: return
+        // Rotation rewrites the overlay frame, so an earlier unsaved placement no longer applies.
+        pendingSignatureEdit = null
+        pendingSignatureEditPageId = null
         lifecycleScope.launch {
             // Re-read so a filter, crop or signature written meanwhile is not clobbered.
             val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page

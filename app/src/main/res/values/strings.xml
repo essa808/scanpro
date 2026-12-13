@@ -81,6 +81,8 @@
     <string name="sign_move_down">تحريك التوقيع لأسفل</string>
     <string name="sign_move_left">تحريك التوقيع لليسار</string>
     <string name="sign_move_right">تحريك التوقيع لليمين</string>
+    <string name="sign_smaller">تصغير</string>
+    <string name="sign_bigger">تكبير</string>
     <string name="share">مشاركة</string>
     <string name="share_pdf">مشاركة PDF</string>
     <string name="share_text">مشاركة النص</string>
