@@ -387,8 +387,9 @@ class ReviewActivity : AppCompatActivity() {
                 if (text.isBlank()) {
                     Toast.makeText(this@ReviewActivity, R.string.ocr_empty, Toast.LENGTH_LONG).show()
                 } else {
-                    // Re-read the row so a crop or rotation written since the click survives.
-                    val fresh = app.repository.page(page.id) ?: page
+                    // Re-read the row so a crop or rotation written since the click survives;
+                    // a failed read falls back to the snapshot instead of losing the text.
+                    val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
                     // A failed write must not throw away a recognition that already succeeded:
                     // the text is still shown, only its persistence is best-effort.
                     runCatching { app.repository.updatePage(fresh.copy(ocrText = text)) }

@@ -4,6 +4,7 @@ import android.content.Context
 import com.essa.scanpro.data.db.PageEntity
 import com.essa.scanpro.imaging.PageRenderer
 import com.googlecode.tesseract.android.TessBaseAPI
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -65,6 +66,7 @@ object OcrEngine {
                 // itself fails, before an api reference exists to recycle.
                 try {
                     val api = TessBaseAPI()
+                    var stopOnCancel: DisposableHandle? = null
                     try {
                         if (!api.init(context.filesDir.absolutePath, LANGUAGES)) {
                             throw IllegalStateException("Tesseract could not initialise $LANGUAGES")
@@ -72,17 +74,19 @@ object OcrEngine {
                         // getUTF8Text blocks in native code and never observes cancellation, so
                         // stopping the engine from the job's cancellation handler is the only way
                         // to abort it. The handler fires on the cancelling thread while that call
-                        // is still blocked, i.e. before the finally recycles, and runCatching
-                        // absorbs the theoretical race where it lands just after recycle().
-                        // (onCancelling = true is kotlinx-coroutines' cancellation handler; Job
-                        // exposes no public invokeOnCancellation in the pinned 1.9.0.)
-                        coroutineContext[Job]?.invokeOnCompletion(onCancelling = true) {
-                            runCatching { api.stop() }
-                        }
+                        // is still blocked. (onCancelling = true is kotlinx-coroutines' cancellation
+                        // handler; Job exposes no public invokeOnCancellation in the pinned 1.9.0.)
+                        stopOnCancel = coroutineContext[Job]
+                            ?.invokeOnCompletion(onCancelling = true) {
+                                runCatching { api.stop() }
+                            }
                         api.pageSegMode = TessBaseAPI.PageSegMode.PSM_AUTO
                         api.setImage(bitmap)
                         api.utF8Text ?: ""
                     } finally {
+                        // Disposed before recycle: completion also runs a cancellation handler,
+                        // and stop() on a recycled instance would be a use-after-free.
+                        stopOnCancel?.dispose()
                         api.recycle()
                     }
                 } finally {
@@ -100,7 +104,11 @@ object OcrEngine {
         val marker = File(targetDir, MODEL_VERSION_FILE)
         // A version change means the bundled models differ from whatever is installed, and their
         // size check alone would keep the stale pair, so force a full reinstall.
-        val outdated = !marker.isFile || marker.readText().trim() != MODEL_VERSION
+        // Marker trouble must never fail a run whose models are actually fine; an unreadable
+        // marker simply means "outdated" and the models get reinstalled.
+        val outdated = runCatching {
+            !marker.isFile || marker.readText().trim() != MODEL_VERSION
+        }.getOrDefault(true)
 
         TRAINEDDATA.forEach { name ->
             val target = File(targetDir, name)
@@ -123,6 +131,6 @@ object OcrEngine {
         }
 
         // Written last: an interrupted reinstall leaves no marker and so retries next run.
-        if (outdated) marker.writeText(MODEL_VERSION)
+        if (outdated) runCatching { marker.writeText(MODEL_VERSION) }
     }
 }
