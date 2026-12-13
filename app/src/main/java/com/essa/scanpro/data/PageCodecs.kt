@@ -1,0 +1,41 @@
+package com.essa.scanpro.data
+
+import com.essa.scanpro.imaging.QuadPoint
+
+data class SignatureOverlayData(
+    val xFrac: Float,
+    val yFrac: Float,
+    val widthFrac: Float,
+    val rotation: Float,
+    val fileName: String
+)
+
+object PageCodecs {
+
+    fun encodeCrop(points: List<QuadPoint>): String =
+        points.joinToString(",") { "${it.x},${it.y}" }
+
+    fun decodeCrop(raw: String?): List<QuadPoint>? {
+        if (raw.isNullOrBlank()) return null
+        val values = raw.split(",").mapNotNull { it.trim().toFloatOrNull() }
+        if (values.size != 8) return null
+        return (0 until 4).map { QuadPoint(values[it * 2], values[it * 2 + 1]) }
+    }
+
+    fun toPixels(points: List<QuadPoint>, width: Int, height: Int): List<QuadPoint> =
+        points.map { QuadPoint(it.x * width, it.y * height) }
+
+    fun encodeSignature(data: SignatureOverlayData): String =
+        "${data.xFrac},${data.yFrac},${data.widthFrac},${data.rotation},${data.fileName}"
+
+    fun decodeSignature(raw: String?): SignatureOverlayData? {
+        if (raw.isNullOrBlank()) return null
+        val parts = raw.split(",", limit = 5)
+        if (parts.size != 5) return null
+        val x = parts[0].toFloatOrNull() ?: return null
+        val y = parts[1].toFloatOrNull() ?: return null
+        val width = parts[2].toFloatOrNull() ?: return null
+        val rotation = parts[3].toFloatOrNull() ?: return null
+        return SignatureOverlayData(x, y, width, rotation, parts[4])
+    }
+}
