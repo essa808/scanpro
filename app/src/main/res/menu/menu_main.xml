@@ -4,4 +4,8 @@
         android:id="@+id/action_import"
         android:title="@string/import_images"
         android:showAsAction="never" />
+    <item
+        android:id="@+id/action_settings"
+        android:title="@string/settings"
+        android:showAsAction="never" />
 </menu>

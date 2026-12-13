@@ -422,6 +422,12 @@ class ReviewActivity : AppCompatActivity() {
                 ?: getString(R.string.untitled)
             val dialogBinding = DialogExportBinding.inflate(layoutInflater)
             dialogBinding.editName.setText(defaultName)
+            // Preselect the user's saved default quality; export still uses the radio below.
+            when (getSharedPreferences("settings", MODE_PRIVATE).getInt("quality", 85)) {
+                70 -> dialogBinding.radioLow.isChecked = true
+                95 -> dialogBinding.radioHigh.isChecked = true
+                else -> dialogBinding.radioMedium.isChecked = true
+            }
 
             exportOptionsDialog?.dismiss()
             val dialog = AlertDialog.Builder(this@ReviewActivity)
@@ -530,7 +536,7 @@ class ReviewActivity : AppCompatActivity() {
                     app.repository.pages(documentId),
                     output,
                     a4 = true,
-                    quality = 85,
+                    quality = getSharedPreferences("settings", MODE_PRIVATE).getInt("quality", 85),
                     password = null
                 )
                 progress.dismiss()

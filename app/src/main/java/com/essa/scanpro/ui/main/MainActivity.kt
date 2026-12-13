@@ -21,6 +21,7 @@ import com.essa.scanpro.data.db.DocumentEntity
 import com.essa.scanpro.databinding.ActivityMainBinding
 import com.essa.scanpro.ui.capture.CaptureActivity
 import com.essa.scanpro.ui.review.ReviewActivity
+import com.essa.scanpro.ui.settings.SettingsActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -59,10 +60,17 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, CaptureActivity::class.java))
         }
         binding.toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_import) {
-                importLauncher.launch(arrayOf("image/*"))
-                true
-            } else false
+            when (item.itemId) {
+                R.id.action_import -> {
+                    importLauncher.launch(arrayOf("image/*"))
+                    true
+                }
+                R.id.action_settings -> {
+                    startActivity(Intent(this, SettingsActivity::class.java))
+                    true
+                }
+                else -> false
+            }
         }
 
         binding.editSearch.addTextChangedListener(object : TextWatcher {
