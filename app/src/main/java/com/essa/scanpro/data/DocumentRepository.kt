@@ -1,6 +1,9 @@
 package com.essa.scanpro.data
 
 import android.content.Context
+import androidx.room.RoomDatabase
+import androidx.room.withTransaction
+import com.essa.scanpro.data.db.AppDatabase
 import com.essa.scanpro.data.db.DocumentDao
 import com.essa.scanpro.data.db.DocumentEntity
 import com.essa.scanpro.data.db.PageEntity
@@ -11,11 +14,23 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-class DocumentRepository(
+class DocumentRepository private constructor(
     private val context: Context,
     private val dao: DocumentDao,
-    private val paths: StoragePaths
+    private val paths: StoragePaths,
+    private val database: RoomDatabase?
 ) {
+
+    /**
+     * Repository whose multi-row writes run inside a Room transaction ([withTransaction]).
+     * This is the production wiring used by `ScanProApp`.
+     */
+    constructor(context: Context, database: AppDatabase, paths: StoragePaths) :
+        this(context, database.dao(), paths, database)
+
+    /** DAO-only form, kept for source compatibility; it cannot open a Room transaction. */
+    constructor(context: Context, dao: DocumentDao, paths: StoragePaths) :
+        this(context, dao, paths, null)
 
     companion object {
         const val MAX_PAGES = 100
@@ -35,16 +50,21 @@ class DocumentRepository(
         val now = System.currentTimeMillis()
         paths.documentDir(documentId).mkdirs()
 
-        val pages = sourceImages.take(MAX_PAGES).mapIndexed { index, source ->
-            val destination = paths.newPageFile(documentId)
-            source.copyTo(destination, overwrite = true)
-            if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
-            PageEntity(
-                id = UUID.randomUUID().toString(),
-                documentId = documentId,
-                position = index,
-                originalPath = destination.absolutePath
-            )
+        val pages = try {
+            sourceImages.take(MAX_PAGES).mapIndexed { index, source ->
+                val destination = paths.newPageFile(documentId)
+                source.copyTo(destination, overwrite = true)
+                if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
+                PageEntity(
+                    id = UUID.randomUUID().toString(),
+                    documentId = documentId,
+                    position = index,
+                    originalPath = destination.absolutePath
+                )
+            }
+        } catch (t: Throwable) {
+            deleteDocumentDirQuietly(documentId)
+            throw t
         }
 
         val document = DocumentEntity(
@@ -55,8 +75,16 @@ class DocumentRepository(
             pageCount = pages.size,
             thumbPath = pages.firstOrNull()?.originalPath
         )
-        dao.insertDocument(document)
-        dao.insertPages(pages)
+        try {
+            // Single transaction: a failure cannot persist pageCount = N with zero pages.
+            inTransaction {
+                dao.insertDocument(document)
+                dao.insertPages(pages)
+            }
+        } catch (t: Throwable) {
+            deleteDocumentDirQuietly(documentId)
+            throw t
+        }
         return documentId
     }
 
@@ -64,23 +92,31 @@ class DocumentRepository(
         val existing = dao.pages(documentId)
         check(existing.size < MAX_PAGES) { "page limit" }
         val destination = paths.newPageFile(documentId)
-        source.copyTo(destination, overwrite = true)
-        if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
         val page = PageEntity(
             id = UUID.randomUUID().toString(),
             documentId = documentId,
             position = existing.size,
             originalPath = destination.absolutePath
         )
-        dao.insertPage(page)
-        dao.document(documentId)?.let { document ->
-            dao.updateDocument(
-                document.copy(
-                    updatedAt = System.currentTimeMillis(),
-                    pageCount = existing.size + 1,
-                    thumbPath = document.thumbPath ?: page.originalPath
-                )
-            )
+        try {
+            source.copyTo(destination, overwrite = true)
+            if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
+            inTransaction {
+                dao.insertPage(page)
+                dao.document(documentId)?.let { document ->
+                    dao.updateDocument(
+                        document.copy(
+                            updatedAt = System.currentTimeMillis(),
+                            pageCount = existing.size + 1,
+                            thumbPath = document.thumbPath ?: page.originalPath
+                        )
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            // Never leave an orphaned file behind when the row write fails.
+            destination.delete()
+            throw t
         }
         return page
     }
@@ -115,8 +151,9 @@ class DocumentRepository(
     }
 
     suspend fun deleteDocument(documentId: String) {
-        paths.documentDir(documentId).deleteRecursively()
+        // Rows first (pages are removed by the FK CASCADE) so no row points at a deleted file.
         dao.deleteDocument(documentId)
+        paths.documentDir(documentId).deleteRecursively()
     }
 
     suspend fun reorder(documentId: String, orderedPageIds: List<String>) {
@@ -124,6 +161,19 @@ class DocumentRepository(
             dao.page(pageId)?.let { dao.updatePage(it.copy(position = index)) }
         }
         touch(documentId, null)
+    }
+
+    private suspend fun <T> inTransaction(block: suspend () -> T): T {
+        val db = database ?: return block()
+        return db.withTransaction { block() }
+    }
+
+    private fun deleteDocumentDirQuietly(documentId: String) {
+        try {
+            paths.documentDir(documentId).deleteRecursively()
+        } catch (ignored: Exception) {
+            // Best-effort cleanup must never mask the original failure.
+        }
     }
 
     private suspend fun touch(documentId: String, thumbPath: String?) {

@@ -11,7 +11,7 @@ class ScanProApp : Application() {
     val paths: StoragePaths by lazy { StoragePaths(filesDir) }
     val database: AppDatabase by lazy { AppDatabase.create(this) }
     val repository: DocumentRepository by lazy {
-        DocumentRepository(this, database.dao(), paths)
+        DocumentRepository(this, database, paths)
     }
 
     override fun onCreate() {

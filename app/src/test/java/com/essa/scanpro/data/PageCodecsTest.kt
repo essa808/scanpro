@@ -35,4 +35,26 @@ class PageCodecsTest {
         assertEquals(null, PageCodecs.decodeCrop("1,2,3"))
         assertEquals(null, PageCodecs.decodeCrop(null))
     }
+
+    @Test
+    fun cropWithNineTokensAndOneJunkTokenReturnsNull() {
+        // 9 tokens: the junk token must not be dropped so the remaining values shift corners.
+        assertEquals(null, PageCodecs.decodeCrop("0.1,0.2,0.9,junk,0.1,0.8,0.95,0.05,0.9"))
+    }
+
+    @Test
+    fun outOfRangeCropValuesAreClampedToUnitSquare() {
+        val decoded = PageCodecs.decodeCrop("-0.5,0.2,1.4,0.1,0.8,1.75,0.05,0.9")
+        assertNotNull(decoded)
+        decoded!!
+        assertEquals(4, decoded.size)
+        assertEquals(0f, decoded[0].x, 0f)
+        assertEquals(0.2f, decoded[0].y, 0.0001f)
+        assertEquals(1f, decoded[1].x, 0f)
+        assertEquals(0.1f, decoded[1].y, 0.0001f)
+        assertEquals(0.8f, decoded[2].x, 0.0001f)
+        assertEquals(1f, decoded[2].y, 0f)
+        assertEquals(0.05f, decoded[3].x, 0.0001f)
+        assertEquals(0.9f, decoded[3].y, 0.0001f)
+    }
 }

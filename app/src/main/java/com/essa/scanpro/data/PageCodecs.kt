@@ -15,11 +15,22 @@ object PageCodecs {
     fun encodeCrop(points: List<QuadPoint>): String =
         points.joinToString(",") { "${it.x},${it.y}" }
 
+    /**
+     * Decodes a crop payload produced by [encodeCrop]. The payload must be exactly 8
+     * comma-separated numbers (4 corners x, y); anything else returns null. Values are
+     * clamped into the unit square [0, 1].
+     */
     fun decodeCrop(raw: String?): List<QuadPoint>? {
         if (raw.isNullOrBlank()) return null
-        val values = raw.split(",").mapNotNull { it.trim().toFloatOrNull() }
-        if (values.size != 8) return null
-        return (0 until 4).map { QuadPoint(values[it * 2], values[it * 2 + 1]) }
+        val parts = raw.split(",")
+        if (parts.size != 8) return null
+        val values = parts.map { it.trim().toFloatOrNull() ?: return null }
+        return (0 until 4).map {
+            QuadPoint(
+                values[it * 2].coerceIn(0f, 1f),
+                values[it * 2 + 1].coerceIn(0f, 1f)
+            )
+        }
     }
 
     fun toPixels(points: List<QuadPoint>, width: Int, height: Int): List<QuadPoint> =
