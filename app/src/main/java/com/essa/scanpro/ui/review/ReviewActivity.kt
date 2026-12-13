@@ -75,7 +75,7 @@ class ReviewActivity : AppCompatActivity() {
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 // A page can carry a different filter: re-tick the chips to match.
-                syncFilterChips()
+                syncFilterChips(position)
             }
         })
 
@@ -122,6 +122,8 @@ class ReviewActivity : AppCompatActivity() {
                 tag = type
                 isCheckable = true
                 isClickable = true
+                // Material's chip style hides the tick by default, which left selection invisible.
+                isCheckedIconVisible = true
             }
             binding.chipGroupFilters.addView(chip)
         }
@@ -134,19 +136,32 @@ class ReviewActivity : AppCompatActivity() {
             // Also the recursion guard: syncing re-checks the current page's own filter.
             if (page.filter != type.name) {
                 lifecycleScope.launch {
-                    app.repository.updatePage(page.copy(filter = type.name))
+                    // Re-read the row so a crop/rotation written since this snapshot survives.
+                    val fresh = app.repository.page(page.id) ?: return@launch
+                    app.repository.updatePage(fresh.copy(filter = type.name))
                     reloadPages()
                 }
             }
         }
     }
 
-    /** Ticks the chip matching the current page's stored filter, un-ticking the rest. */
-    private fun syncFilterChips() {
-        val filter = pages.getOrNull(binding.pager.currentItem)?.filter
-        binding.chipGroupFilters.children.forEach { child ->
-            val chip = child as? Chip ?: return@forEach
-            chip.isChecked = (chip.tag as? FilterType)?.name == filter
+    /**
+     * Ticks the chip matching [position]'s stored filter. Passing the position matters because
+     * the pager's current item is already updated when [ViewPager2.OnPageChangeCallback.onPageSelected] runs,
+     * while the adapter may still be showing the previous page.
+     */
+    private fun syncFilterChips(position: Int = binding.pager.currentItem) {
+        val filter = pages.getOrNull(position)?.filter ?: adapter.itemAt(position)?.filter
+        val chip = binding.chipGroupFilters.children
+            .mapNotNull { it as? Chip }
+            .firstOrNull { (it.tag as? FilterType)?.name == filter }
+        if (chip != null) {
+            binding.chipGroupFilters.check(chip.id)
+        } else {
+            // selectionRequired rejects clearCheck(), so lift it for the duration of the clear.
+            binding.chipGroupFilters.isSelectionRequired = false
+            binding.chipGroupFilters.clearCheck()
+            binding.chipGroupFilters.isSelectionRequired = true
         }
     }
 

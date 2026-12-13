@@ -19,14 +19,27 @@ object PageRenderer {
      *
      * The filter runs last, on the already rotated and cropped result, so the review preview and
      * PDF export keep composing pages identically.
+     *
+     * Each stage supersedes the previous bitmap, so every intermediate full-size allocation is
+     * recycled as soon as its successor exists. Only the returned bitmap stays alive.
      */
     fun render(context: Context, page: PageEntity, maxDim: Int): Bitmap? {
         val base = ImageOps.decodeSampled(page.originalPath, maxDim) ?: return null
         val rotated = ImageOps.rotate(base, page.rotation)
+        // ImageOps.rotate never recycles its input, so base is dead as soon as rotated exists;
+        // the guard only protects us if that contract ever changes to "may return the input".
+        if (rotated !== base) base.recycle()
         val crop = PageCodecs.decodeCrop(page.crop)
         val cropped = if (crop != null) {
             ImageOps.cropToQuad(rotated, PageCodecs.toPixels(crop, rotated.width, rotated.height))
         } else rotated
-        return Filters.apply(cropped, FilterType.valueOf(page.filter))
+        if (cropped !== rotated) rotated.recycle()
+        val filtered = Filters.apply(cropped, filterTypeOf(page.filter))
+        if (filtered !== cropped) cropped.recycle()
+        return filtered
     }
+
+    /** Unknown stored filter names degrade to [FilterType.ORIGINAL] instead of throwing. */
+    private fun filterTypeOf(stored: String): FilterType =
+        FilterType.entries.firstOrNull { it.name == stored } ?: FilterType.ORIGINAL
 }
