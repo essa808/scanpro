@@ -12,6 +12,7 @@ import com.essa.scanpro.R
 import com.essa.scanpro.ScanProApp
 import com.essa.scanpro.databinding.ActivityOcrResultBinding
 import com.essa.scanpro.pdf.PdfExporter
+import com.essa.scanpro.util.ShareUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,6 +51,14 @@ class OcrResultActivity : AppCompatActivity() {
         }
 
         binding.btnSaveTxt.setOnClickListener { saveTxt() }
+
+        binding.btnShareText.setOnClickListener {
+            // A device with no target app (or a broken FileProvider) must not crash the screen.
+            val shared = runCatching { ShareUtils.shareText(this, text) }.isSuccess
+            if (!shared) {
+                Toast.makeText(this, R.string.share_failed, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun saveTxt() {

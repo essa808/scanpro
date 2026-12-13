@@ -189,6 +189,14 @@
                 android:text="@string/signature" />
 
             <Button
+                android:id="@+id/btnShare"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:text="@string/share" />
+
+            <Button
                 android:id="@+id/btnOcr"
                 style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="wrap_content"

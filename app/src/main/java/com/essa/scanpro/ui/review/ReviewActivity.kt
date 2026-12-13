@@ -34,6 +34,7 @@ import com.essa.scanpro.signature.OverlayMath
 import com.essa.scanpro.ui.capture.CaptureActivity
 import com.essa.scanpro.ui.ocr.OcrResultActivity
 import com.essa.scanpro.ui.signature.SignatureActivity
+import com.essa.scanpro.util.ShareUtils
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,9 +74,13 @@ class ReviewActivity : AppCompatActivity() {
     private var exportDialog: AlertDialog? = null
     private var ocrDialog: AlertDialog? = null
     private var signaturePickerDialog: AlertDialog? = null
+    private var shareDialog: AlertDialog? = null
 
     /** Re-entrancy guard: one export at a time, enforced through btnExport as well. */
     private var exporting = false
+
+    /** A share exports a fresh PDF, so it shares the export guard's exclusivity. */
+    private var sharing = false
 
     /** Same idea for OCR, which is slower still on its first (asset-copy) run. */
     private var ocrRunning = false
@@ -136,6 +141,7 @@ class ReviewActivity : AppCompatActivity() {
         binding.btnExport.setOnClickListener { showExportDialog() }
         binding.btnOcr.setOnClickListener { runOcr() }
         binding.btnSignature.setOnClickListener { showSignaturePicker() }
+        binding.btnShare.setOnClickListener { shareCurrentDocument() }
         binding.btnSignUp.setOnClickListener { nudgeSignature(0f, -0.03f) }
         binding.btnSignDown.setOnClickListener { nudgeSignature(0f, 0.03f) }
         binding.btnSignLeftMove.setOnClickListener { nudgeSignature(-0.03f, 0f) }
@@ -335,6 +341,8 @@ class ReviewActivity : AppCompatActivity() {
         ocrDialog = null
         signaturePickerDialog?.dismiss()
         signaturePickerDialog = null
+        shareDialog?.dismiss()
+        shareDialog = null
         super.onDestroy()
     }
 
@@ -439,7 +447,7 @@ class ReviewActivity : AppCompatActivity() {
     }
 
     private fun exportPdf(name: String, a4: Boolean, quality: Int, password: String?) {
-        if (exporting) return
+        if (exporting || sharing) return
         exporting = true
         binding.btnExport.isEnabled = false
 
@@ -489,6 +497,63 @@ class ReviewActivity : AppCompatActivity() {
                 if (exportDialog === progress) exportDialog = null
                 exporting = false
                 binding.btnExport.isEnabled = true
+            }
+        }
+    }
+
+    /**
+     * Shares the document as a PDF exported on the spot, so what the recipient gets always
+     * matches the pages on screen. Mirrors [exportPdf]'s progress and cancellation behaviour.
+     */
+    private fun shareCurrentDocument() {
+        if (exporting || sharing) return
+        sharing = true
+        binding.btnShare.isEnabled = false
+
+        // Non-cancellable progress: dismissing it mid-write would only hide the failure.
+        val progress = AlertDialog.Builder(this)
+            .setView(DialogExportProgressBinding.inflate(layoutInflater).root)
+            .setCancelable(false)
+            .create()
+        shareDialog = progress
+        progress.show()
+
+        lifecycleScope.launch {
+            try {
+                // A fixed base name keeps shared files recognisable; uniqueOutput avoids
+                // overwriting an earlier share of the same document.
+                val output = withContext(Dispatchers.IO) {
+                    PdfExporter.uniqueOutput(app.paths.exportsDir, "share", "pdf")
+                }
+                PdfExporter.export(
+                    this@ReviewActivity,
+                    app.repository.pages(documentId),
+                    output,
+                    a4 = true,
+                    quality = 85,
+                    password = null
+                )
+                progress.dismiss()
+                // A missing chooser target must not crash an otherwise successful export.
+                val shared = runCatching {
+                    ShareUtils.shareFile(this@ReviewActivity, output, "application/pdf")
+                }.isSuccess
+                if (!shared) {
+                    Toast.makeText(this@ReviewActivity, R.string.share_failed, Toast.LENGTH_LONG)
+                        .show()
+                }
+            } catch (cancelled: CancellationException) {
+                // Rotation or exit cancelled the share; PdfExporter already deleted the partial
+                // file, and onDestroy dismissed the progress dialog.
+                throw cancelled
+            } catch (error: Throwable) {
+                progress.dismiss()
+                Toast.makeText(this@ReviewActivity, R.string.export_failed, Toast.LENGTH_LONG)
+                    .show()
+            } finally {
+                if (shareDialog === progress) shareDialog = null
+                sharing = false
+                binding.btnShare.isEnabled = true
             }
         }
     }
