@@ -25,6 +25,10 @@
             android:exported="false"
             android:theme="@style/Theme.ScanPro" />
 
+        <activity
+            android:name=".ui.review.ReviewActivity"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -9,6 +9,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.essa.scanpro.ScanProApp
 import com.essa.scanpro.databinding.ActivityMainBinding
 import com.essa.scanpro.ui.capture.CaptureActivity
+import com.essa.scanpro.ui.review.ReviewActivity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -23,6 +25,17 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnScan.setOnClickListener {
             startActivity(Intent(this, CaptureActivity::class.java))
+        }
+
+        // Temporary entry point until the library screen exists: the newest document is the
+        // first row of the updatedAt DESC list.
+        binding.btnOpenLast.setOnClickListener {
+            lifecycleScope.launch {
+                val documents = app.repository.observeDocuments().first()
+                documents.firstOrNull()?.let {
+                    startActivity(ReviewActivity.newIntent(this@MainActivity, it.id))
+                }
+            }
         }
 
         lifecycleScope.launch {

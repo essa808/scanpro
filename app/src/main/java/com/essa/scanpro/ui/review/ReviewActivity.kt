@@ -1,0 +1,157 @@
+package com.essa.scanpro.ui.review
+
+import android.app.Dialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.viewpager2.widget.ViewPager2
+import com.essa.scanpro.R
+import com.essa.scanpro.ScanProApp
+import com.essa.scanpro.data.PageCodecs
+import com.essa.scanpro.data.db.PageEntity
+import com.essa.scanpro.databinding.ActivityReviewBinding
+import com.essa.scanpro.databinding.DialogCropBinding
+import com.essa.scanpro.imaging.ImageOps
+import com.essa.scanpro.ui.capture.CaptureActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class ReviewActivity : AppCompatActivity() {
+
+    companion object {
+        private const val EXTRA_DOC_ID = "doc_id"
+
+        fun newIntent(context: Context, documentId: String): Intent =
+            Intent(context, ReviewActivity::class.java).putExtra(EXTRA_DOC_ID, documentId)
+    }
+
+    private lateinit var binding: ActivityReviewBinding
+    private lateinit var adapter: ReviewPagerAdapter
+    private val app by lazy { application as ScanProApp }
+    private lateinit var documentId: String
+    private var pages: List<PageEntity> = emptyList()
+
+    private val addPageLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { reloadPages() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityReviewBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        documentId = intent.getStringExtra(EXTRA_DOC_ID) ?: run {
+            finish()
+            return
+        }
+
+        adapter = ReviewPagerAdapter()
+        binding.pager.adapter = adapter
+        binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) = Unit
+        })
+
+        binding.btnCrop.setOnClickListener { currentPage()?.let(::showCropDialog) }
+        binding.btnRotate.setOnClickListener { rotateCurrentPage() }
+        binding.btnDeletePage.setOnClickListener { deleteCurrentPage() }
+        binding.btnAddPage.setOnClickListener {
+            val intent = Intent(this, CaptureActivity::class.java)
+                .putExtra(CaptureActivity.EXTRA_TARGET_DOC_ID, documentId)
+            addPageLauncher.launch(intent)
+        }
+
+        reloadPages()
+        refreshTitle()
+    }
+
+    private fun currentPage(): PageEntity? = adapter.itemAt(binding.pager.currentItem)
+
+    private suspend fun reloadPagesNow() {
+        pages = app.repository.pages(documentId)
+        if (pages.isEmpty()) {
+            finish()
+            return
+        }
+        adapter.submit(pages)
+    }
+
+    private fun reloadPages() {
+        lifecycleScope.launch {
+            reloadPagesNow()
+            refreshTitle()
+        }
+    }
+
+    private fun refreshTitle() {
+        lifecycleScope.launch {
+            binding.toolbar.title = app.repository.document(documentId)?.title
+                ?: getString(R.string.app_name)
+        }
+    }
+
+    private fun showCropDialog(page: PageEntity) {
+        lifecycleScope.launch {
+            // Fractions in the dialog are measured on the rotated bitmap, matching PageRenderer.
+            val preview = withContext(Dispatchers.IO) {
+                val base = ImageOps.decodeSampled(page.originalPath, 1600) ?: return@withContext null
+                ImageOps.rotate(base, page.rotation)
+            } ?: return@launch
+
+            val dialog = Dialog(this@ReviewActivity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+            val dialogBinding = DialogCropBinding.inflate(LayoutInflater.from(this@ReviewActivity))
+            dialog.setContentView(dialogBinding.root)
+            dialog.window?.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+            dialog.window?.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            dialogBinding.cropView.setBitmap(preview)
+            dialogBinding.btnCancelCrop.setOnClickListener { dialog.dismiss() }
+            dialogBinding.btnApplyCrop.setOnClickListener {
+                val fractions = dialogBinding.cropView.fractions()
+                lifecycleScope.launch {
+                    app.repository.updatePage(page.copy(crop = PageCodecs.encodeCrop(fractions)))
+                    dialog.dismiss()
+                    reloadPages()
+                }
+            }
+            dialog.show()
+        }
+    }
+
+    private fun rotateCurrentPage() {
+        val page = currentPage() ?: return
+        // Crop fractions refer to the rotated dimensions, so they cannot survive a new angle.
+        val rotated = page.copy(
+            rotation = (page.rotation + 90) % 360,
+            crop = null
+        )
+        lifecycleScope.launch {
+            app.repository.updatePage(rotated)
+            reloadPages()
+        }
+    }
+
+    private fun deleteCurrentPage() {
+        val page = currentPage() ?: return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.delete_page)
+            .setMessage(R.string.delete_page_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                lifecycleScope.launch {
+                    app.repository.deletePage(page)
+                    reloadPages()
+                }
+            }
+            .show()
+    }
+}

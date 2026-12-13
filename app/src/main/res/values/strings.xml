@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">ScanPro</string>
     <string name="scan_new">مسح جديد</string>
+    <string name="open_last">فتح آخر مستند</string>
     <string name="import_images">استيراد صور</string>
     <string name="library">المكتبة</string>
     <string name="search_hint">ابحث في المستندات</string>

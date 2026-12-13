@@ -18,6 +18,7 @@ import com.essa.scanpro.R
 import com.essa.scanpro.ScanProApp
 import com.essa.scanpro.data.DocumentRepository
 import com.essa.scanpro.databinding.ActivityCaptureBinding
+import com.essa.scanpro.ui.review.ReviewActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
@@ -179,7 +180,7 @@ class CaptureActivity : AppCompatActivity() {
         setSaving(true)
         lifecycleScope.launch {
             try {
-                if (targetDocId == null) {
+                val createdId = if (targetDocId == null) {
                     app.repository.createDocument(null, batch)
                 } else {
                     val existing = app.repository.pages(targetDocId)
@@ -194,9 +195,15 @@ class CaptureActivity : AppCompatActivity() {
                         return@launch
                     }
                     batch.forEach { app.repository.addPage(targetDocId, it) }
+                    null
                 }
                 Toast.makeText(this@CaptureActivity, R.string.doc_created, Toast.LENGTH_SHORT).show()
                 setResult(RESULT_OK)
+                // A brand new document goes straight to review; pages added to an existing
+                // document are picked up by the review screen that launched us.
+                if (createdId != null) {
+                    startActivity(ReviewActivity.newIntent(this@CaptureActivity, createdId))
+                }
                 finish()
             } catch (cancelled: CancellationException) {
                 throw cancelled
