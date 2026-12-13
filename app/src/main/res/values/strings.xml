@@ -54,6 +54,7 @@
     <string name="export_done">تم إنشاء الملف</string>
     <string name="export_failed">فشل التصدير</string>
     <string name="no_pdf_viewer">تم إنشاء الملف، لكن لا يوجد تطبيق لعرض PDF على هذا الجهاز</string>
+    <string name="password_rejected">كلمة المرور غير مدعومة؛ استخدم إما حروفاً عربية فقط أو لاتينية فقط، دون خلط</string>
     <string name="open_pdf">فتح</string>
     <string name="ocr">OCR</string>
     <string name="ocr_running">جاري استخراج النص…</string>

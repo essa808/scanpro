@@ -340,6 +340,10 @@ class ReviewActivity : AppCompatActivity() {
                 // Rotation or exit cancelled the export; PdfExporter already deleted the partial
                 // file, and onDestroy dismissed the progress dialog.
                 throw cancelled
+            } catch (rejected: com.essa.scanpro.pdf.PasswordRejectedException) {
+                progress.dismiss()
+                Toast.makeText(this@ReviewActivity, R.string.password_rejected, Toast.LENGTH_LONG)
+                    .show()
             } catch (error: Throwable) {
                 progress.dismiss()
                 Toast.makeText(this@ReviewActivity, R.string.export_failed, Toast.LENGTH_LONG)

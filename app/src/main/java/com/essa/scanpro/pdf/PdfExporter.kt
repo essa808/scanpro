@@ -24,6 +24,9 @@ import java.io.File
  * Renders pages through [PageRenderer] (decode -> rotate -> crop -> filter) and writes them into
  * a PDF, one page per rendered bitmap.
  */
+/** The PDF revision-6 password rules rejected the password (e.g. mixed Arabic + Latin). */
+class PasswordRejectedException(message: String?) : Exception(message)
+
 object PdfExporter {
 
     /**
@@ -123,7 +126,12 @@ object PdfExporter {
                 // 256-bit keys select revision 6 (AES-256), which also encodes the password as
                 // UTF-8; the 128-bit path would be RC4 and mangle non-Latin passwords to '?'.
                 policy.encryptionKeyLength = 256
-                document.protect(policy)
+                try {
+                    document.protect(policy)
+                } catch (e: IllegalArgumentException) {
+                    // Revision 6 runs SASLprep, which rejects some mixed-script passwords.
+                    throw PasswordRejectedException(e.message)
+                }
             }
 
             currentCoroutineContext().ensureActive()
