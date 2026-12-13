@@ -47,6 +47,20 @@ class CropView @JvmOverloads constructor(
         invalidate()
     }
 
+    /**
+     * Seeds the handles from normalised (0..1) corner fractions. Works before or after
+     * [setBitmap]: the quad is stored in fractions, so no image rect is needed yet.
+     */
+    fun setInitialQuad(fractions: List<QuadPoint>) {
+        if (fractions.size < 4) return
+        for (i in 0 until 4) {
+            quad[i * 2] = fractions[i].x
+            quad[i * 2 + 1] = fractions[i].y
+        }
+        activeHandle = -1
+        invalidate()
+    }
+
     fun fractions(): List<QuadPoint> =
         (0 until 4).map { QuadPoint(quad[it * 2], quad[it * 2 + 1]) }
 

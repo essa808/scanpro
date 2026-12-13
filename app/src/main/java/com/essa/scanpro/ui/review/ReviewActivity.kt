@@ -19,6 +19,7 @@ import com.essa.scanpro.data.db.PageEntity
 import com.essa.scanpro.databinding.ActivityReviewBinding
 import com.essa.scanpro.databinding.DialogCropBinding
 import com.essa.scanpro.imaging.ImageOps
+import com.essa.scanpro.imaging.QuadPoint
 import com.essa.scanpro.ui.capture.CaptureActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,6 +30,14 @@ class ReviewActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_DOC_ID = "doc_id"
 
+        /** Untouched crop: the whole rotated frame, so Apply is a no-op instead of an 8% trim. */
+        private val FULL_FRAME_QUAD = listOf(
+            QuadPoint(0f, 0f),
+            QuadPoint(1f, 0f),
+            QuadPoint(1f, 1f),
+            QuadPoint(0f, 1f)
+        )
+
         fun newIntent(context: Context, documentId: String): Intent =
             Intent(context, ReviewActivity::class.java).putExtra(EXTRA_DOC_ID, documentId)
     }
@@ -38,6 +47,10 @@ class ReviewActivity : AppCompatActivity() {
     private val app by lazy { application as ScanProApp }
     private lateinit var documentId: String
     private var pages: List<PageEntity> = emptyList()
+
+    // Lifecycle-bound so a rotation cannot leak the windows.
+    private var cropDialog: Dialog? = null
+    private var deleteDialog: AlertDialog? = null
 
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -97,6 +110,14 @@ class ReviewActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        cropDialog?.dismiss()
+        cropDialog = null
+        deleteDialog?.dismiss()
+        deleteDialog = null
+        super.onDestroy()
+    }
+
     private fun showCropDialog(page: PageEntity) {
         lifecycleScope.launch {
             // Fractions in the dialog are measured on the rotated bitmap, matching PageRenderer.
@@ -105,6 +126,7 @@ class ReviewActivity : AppCompatActivity() {
                 ImageOps.rotate(base, page.rotation)
             } ?: return@launch
 
+            cropDialog?.dismiss()
             val dialog = Dialog(this@ReviewActivity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
             val dialogBinding = DialogCropBinding.inflate(LayoutInflater.from(this@ReviewActivity))
             dialog.setContentView(dialogBinding.root)
@@ -114,6 +136,10 @@ class ReviewActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             dialogBinding.cropView.setBitmap(preview)
+            // Seed the stored crop (or the full frame) so re-cropping never trims by default.
+            dialogBinding.cropView.setInitialQuad(
+                PageCodecs.decodeCrop(page.crop) ?: FULL_FRAME_QUAD
+            )
             dialogBinding.btnCancelCrop.setOnClickListener { dialog.dismiss() }
             dialogBinding.btnApplyCrop.setOnClickListener {
                 val fractions = dialogBinding.cropView.fractions()
@@ -123,6 +149,7 @@ class ReviewActivity : AppCompatActivity() {
                     reloadPages()
                 }
             }
+            cropDialog = dialog
             dialog.show()
         }
     }
@@ -142,7 +169,8 @@ class ReviewActivity : AppCompatActivity() {
 
     private fun deleteCurrentPage() {
         val page = currentPage() ?: return
-        AlertDialog.Builder(this)
+        deleteDialog?.dismiss()
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.delete_page)
             .setMessage(R.string.delete_page_message)
             .setNegativeButton(R.string.cancel, null)
@@ -152,6 +180,8 @@ class ReviewActivity : AppCompatActivity() {
                     reloadPages()
                 }
             }
-            .show()
+            .create()
+        deleteDialog = dialog
+        dialog.show()
     }
 }
