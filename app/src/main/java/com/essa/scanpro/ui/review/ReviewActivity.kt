@@ -145,6 +145,18 @@ class ReviewActivity : AppCompatActivity() {
 
         adapter = ReviewPagerAdapter()
         binding.pager.adapter = adapter
+        adapter.onSignaturePlaced = { pageId, placement ->
+            // Only the page on screen can be edited by a finger; a stale callback is ignored.
+            if (currentPage()?.id == pageId) {
+                updateSignature {
+                    it.copy(
+                        xFrac = placement.xFrac,
+                        yFrac = placement.yFrac,
+                        widthFrac = placement.widthFrac
+                    )
+                }
+            }
+        }
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 // A page can carry a different filter: re-tick the chips to match.

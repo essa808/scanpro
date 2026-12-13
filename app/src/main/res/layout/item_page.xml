@@ -10,4 +10,12 @@
         android:layout_height="match_parent"
         android:contentDescription="@string/no_pages"
         android:scaleType="centerInside" />
+
+    <!-- Drawn outside the page bitmap so a finger can move or pinch the signature live. -->
+    <ImageView
+        android:id="@+id/signatureOverlay"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
 </FrameLayout>

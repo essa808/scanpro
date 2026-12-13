@@ -21,6 +21,9 @@ object PageRenderer {
      * decode (EXIF-aware, longest side capped to [maxDim]) -> user rotation -> perspective crop
      * -> page filter -> signature overlay.
      *
+     * With [includeSignature] false the signature is left out; the review pager draws it as a
+     * separate moveable view so a finger drag or pinch can move it without re-decoding the page.
+     *
      * Crop fractions are normalised against the *rotated* bitmap, which is exactly what the
      * review crop dialog produces, so a rotation that is applied later invalidates the crop and
      * must clear it rather than reinterpret it.
@@ -32,7 +35,12 @@ object PageRenderer {
      * Each stage supersedes the previous bitmap, so every intermediate full-size allocation is
      * recycled as soon as its successor exists. Only the returned bitmap stays alive.
      */
-    fun render(context: Context, page: PageEntity, maxDim: Int): Bitmap? {
+    fun render(
+        context: Context,
+        page: PageEntity,
+        maxDim: Int,
+        includeSignature: Boolean = true
+    ): Bitmap? {
         val base = ImageOps.decodeSampled(page.originalPath, maxDim) ?: return null
         val rotated = ImageOps.rotate(base, page.rotation)
         // ImageOps.rotate never recycles its input, so base is dead as soon as rotated exists;
@@ -45,6 +53,7 @@ object PageRenderer {
         if (cropped !== rotated) rotated.recycle()
         val filtered = Filters.apply(cropped, filterTypeOf(page.filter))
         if (filtered !== cropped) cropped.recycle()
+        if (!includeSignature) return filtered
         val overlay = PageCodecs.decodeSignature(page.signature) ?: return filtered
         val signatureFile = StoragePaths(context.filesDir).signatureFile(overlay.fileName)
         val signature = BitmapFactory.decodeFile(signatureFile.absolutePath) ?: return filtered
