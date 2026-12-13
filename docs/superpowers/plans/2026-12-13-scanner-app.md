@@ -6,7 +6,7 @@
 
 **Architecture:** Single-module Kotlin Android app (XML Views, Material 3), plain Activities, Room for the document index, files in app-private storage, CameraX for capture, PDFBox-Android for PDF, Tesseract4Android for OCR, FileProvider for sharing. All image processing happens in a small set of pure/IO-focused helpers (`QuadGeometry`, `PageCodecs`, `ImageOps`, `Filters`, `PageRenderer`, `PdfPageLayout`) that stay testable and independent of UI.
 
-**Tech Stack:** Kotlin 2.0.21, AGP 8.11.1, Gradle 8.14.3 (cached), JDK 17 (`~/.qoder/tools/jdk17`), compileSdk 36, targetSdk 35, minSdk 24, CameraX 1.4.1, Room 2.6.1 (kapt), PDFBox-Android 2.0.27.0, Tesseract4Android 4.7.0, coroutines 1.9.0.
+**Tech Stack:** Kotlin 2.0.21, AGP 8.11.1, Gradle 8.14.3 (cached), JDK 17 (`~/.qoder/tools/jdk17/jdk-17.0.21+9`), compileSdk 36, targetSdk 35, minSdk 24, CameraX 1.4.1, Room 2.7.1 (kapt), PDFBox-Android 2.0.27.0, Tesseract4Android 4.7.0 (via JitPack), coroutines 1.9.0.
 
 **Spec:** `docs/superpowers/specs/2026-12-13-scanner-app-design.md`
 
@@ -59,7 +59,7 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories { google(); mavenCentral() }
+    repositories { google(); mavenCentral(); maven("https://jitpack.io") }
 }
 rootProject.name = "ScanPro"
 include(":app")
