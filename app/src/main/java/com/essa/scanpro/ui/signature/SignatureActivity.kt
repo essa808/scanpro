@@ -54,6 +54,9 @@ class SignatureActivity : AppCompatActivity() {
                         .show()
                     setResult(RESULT_OK, Intent().putExtra(EXTRA_SIGNATURE_FILE, name))
                     finish()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    // Rotation or exit cancelled the save; onDestroy is already tearing down.
+                    throw cancelled
                 } catch (error: Throwable) {
                     // A full or read-only storage must not close the screen and lose the drawing.
                     Toast.makeText(
