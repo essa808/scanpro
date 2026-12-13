@@ -17,6 +17,7 @@ import com.essa.scanpro.data.SignatureOverlayData
 import com.essa.scanpro.data.StoragePaths
 import com.essa.scanpro.data.db.PageEntity
 import com.essa.scanpro.databinding.ItemPageBinding
+import com.essa.scanpro.imaging.ImageOps
 import com.essa.scanpro.imaging.PageRenderer
 import com.essa.scanpro.signature.OverlayMath
 import kotlinx.coroutines.CoroutineScope
@@ -79,7 +80,9 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
                 val overlay = if (rendered != null) PageCodecs.decodeSignature(page.signature) else null
                 val signature = overlay?.let { data ->
                     val file = StoragePaths(context.filesDir).signatureFile(data.fileName)
+                    // Same trim as PageRenderer, so the preview box and the PDF stamp match.
                     BitmapFactory.decodeFile(file.absolutePath)
+                        ?.let(ImageOps::trimTransparent)
                 }
                 val result = if (rendered != null) Composed(rendered, overlay, signature) else null
                 // Cancellation lands here, after the decode: recycle instead of leaking it.

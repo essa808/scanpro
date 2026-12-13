@@ -90,8 +90,11 @@ object PdfExporter {
                 // Cheap cancellation point: a rotated-away screen stops mid-document.
                 currentCoroutineContext().ensureActive()
 
-                val bitmap: Bitmap = PageRenderer.render(context, page, RENDER_MAX_DIM)
-                    ?: throw IllegalStateException("Page ${page.id} could not be rendered")
+                // Upscaling a small source to the budget keeps the page at ~170 dpi on A4 and
+                // — more visibly — lets the signature overlay be stamped at full resolution.
+                val bitmap: Bitmap =
+                    PageRenderer.render(context, page, RENDER_MAX_DIM, upscale = true)
+                        ?: throw IllegalStateException("Page ${page.id} could not be rendered")
 
                 try {
                     val jpeg = ByteArrayOutputStream().also { stream ->

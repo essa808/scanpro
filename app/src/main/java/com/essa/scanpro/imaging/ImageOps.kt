@@ -16,14 +16,18 @@ import kotlin.math.roundToInt
 object ImageOps {
 
     /**
-     * Decodes the image at [path] into a bitmap whose longest side is at most [maxDim]
-     * (never upscaled), honouring the EXIF orientation so camera/gallery images are upright.
+     * Decodes the image at [path] into a bitmap whose longest side is [maxDim] (at most, unless
+     * [allowUpscale] asks for an exact fit), honouring the EXIF orientation so camera/gallery
+     * images are upright.
      *
-     * The power-of-two [BitmapFactory.Options.inSampleSize] pass only guarantees that the
-     * decoded bitmap is no smaller than the request (it can be up to 2x larger), so the
-     * result is downscaled afterwards when it still exceeds [maxDim].
+     * [allowUpscale] exists for the PDF export: a page rendered below the print budget draws
+     * the signature overlay at that lower resolution, so small sources are interpolated up to
+     * the budget first and the stamp stays crisp.
+     *
+     * The power-of-two [BitmapFactory.Options.inSampleSize] pass can leave the decoded bitmap up
+     * to 2x above the request, so a final precise scale lands on the target size either way.
      */
-    fun decodeSampled(path: String, maxDim: Int): Bitmap? {
+    fun decodeSampled(path: String, maxDim: Int, allowUpscale: Boolean = false): Bitmap? {
         if (maxDim <= 0) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
@@ -35,7 +39,68 @@ object ImageOps {
         }
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = BitmapFactory.decodeFile(path, options) ?: return null
-        return applyExifOrientation(path, capToMaxDim(decoded, maxDim))
+        return applyExifOrientation(path, capToMaxDim(decoded, maxDim, allowUpscale))
+    }
+
+    /**
+     * Size [width] x [height] should have with its longest side at [maxDim]: downscaled when it
+     * is larger, left alone when smaller unless [allowUpscale] demands the exact budget.
+     */
+    fun targetSize(width: Int, height: Int, maxDim: Int, allowUpscale: Boolean): Pair<Int, Int> {
+        if (maxDim <= 0 || width <= 0 || height <= 0) return width to height
+        val longest = max(width, height)
+        if (longest == maxDim) return width to height
+        if (longest < maxDim && !allowUpscale) return width to height
+        return if (width >= height) {
+            maxDim to max(1, (height * (maxDim.toFloat() / width)).roundToInt())
+        } else {
+            max(1, (width * (maxDim.toFloat() / height)).roundToInt()) to maxDim
+        }
+    }
+
+    /**
+     * Trims fully transparent margins so the visible ink fills the bitmap. Old signatures were
+     * saved with the whole pad canvas, which shrank the stamp to a thin fraction of the box;
+     * trimming at draw time fixes those without rewriting the stored files.
+     */
+    fun trimTransparent(bitmap: Bitmap, alphaThreshold: Int = 8): Bitmap {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val bounds = inkBounds(pixels, bitmap.width, bitmap.height, alphaThreshold)
+            ?: return bitmap
+        val (left, top, right, bottom) = bounds.toList()
+        if (left == 0 && top == 0 && right == bitmap.width - 1 && bottom == bitmap.height - 1) {
+            return bitmap
+        }
+        val trimmed = Bitmap.createBitmap(bitmap, left, top, right - left + 1, bottom - top + 1)
+        if (trimmed !== bitmap) bitmap.recycle()
+        return trimmed
+    }
+
+    /** Tight [left, top, right, bottom] (inclusive) box of pixels above [alphaThreshold]. */
+    fun inkBounds(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        alphaThreshold: Int
+    ): IntArray? {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return null
+        var left = width
+        var top = height
+        var right = -1
+        var bottom = -1
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                if (pixels[row + x] ushr 24 > alphaThreshold) {
+                    if (x < left) left = x
+                    if (x > right) right = x
+                    if (y < top) top = y
+                    if (y > bottom) bottom = y
+                }
+            }
+        }
+        return if (right < 0) null else intArrayOf(left, top, right, bottom)
     }
 
     /**
@@ -91,22 +156,14 @@ object ImageOps {
     }
 
     /**
-     * Scales [bitmap] down so its longest side is exactly [maxDim]. Returns [bitmap] itself
-     * (without copying or recycling) when it already fits, and recycles the pre-scale bitmap
-     * when a new instance is produced. Never upscales.
+     * Scales [bitmap] so its longest side is exactly [maxDim] (down or up, see [targetSize]).
+     * Returns [bitmap] itself (without copying or recycling) when it already fits, and recycles
+     * the pre-scale bitmap when a new instance is produced.
      */
-    private fun capToMaxDim(bitmap: Bitmap, maxDim: Int): Bitmap {
-        val longest = max(bitmap.width, bitmap.height)
-        if (longest <= maxDim) return bitmap
-        val targetWidth: Int
-        val targetHeight: Int
-        if (bitmap.width >= bitmap.height) {
-            targetWidth = maxDim
-            targetHeight = max(1, (bitmap.height * (maxDim.toFloat() / bitmap.width)).roundToInt())
-        } else {
-            targetWidth = max(1, (bitmap.width * (maxDim.toFloat() / bitmap.height)).roundToInt())
-            targetHeight = maxDim
-        }
+    private fun capToMaxDim(bitmap: Bitmap, maxDim: Int, allowUpscale: Boolean): Bitmap {
+        val (targetWidth, targetHeight) =
+            targetSize(bitmap.width, bitmap.height, maxDim, allowUpscale)
+        if (targetWidth == bitmap.width && targetHeight == bitmap.height) return bitmap
         val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
         if (scaled !== bitmap) bitmap.recycle()
         return scaled

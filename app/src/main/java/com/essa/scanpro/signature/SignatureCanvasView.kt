@@ -19,6 +19,11 @@ class SignatureCanvasView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
+    private companion object {
+        /** The saved PNG is 2x the view's pixels so thin strokes survive print scaling. */
+        const val RASTER_SCALE = 2f
+    }
+
     private val path = Path()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
@@ -40,6 +45,9 @@ class SignatureCanvasView @JvmOverloads constructor(
     /**
      * The drawn ink only, padded by half a stroke: the view itself is mostly empty space, and
      * saving that would scale the overlay down and push it off-centre on the page.
+     *
+     * Rasterised at [RASTER_SCALE] so the PNG still carries stroke detail when the page is
+     * rendered at print resolution and the stamp is scaled up.
      */
     fun toBitmap(): Bitmap {
         val bounds = RectF()
@@ -54,11 +62,12 @@ class SignatureCanvasView @JvmOverloads constructor(
             return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         }
         val bitmap = Bitmap.createBitmap(
-            (right - left).roundToInt().coerceAtLeast(1),
-            (bottom - top).roundToInt().coerceAtLeast(1),
+            ((right - left) * RASTER_SCALE).roundToInt().coerceAtLeast(1),
+            ((bottom - top) * RASTER_SCALE).roundToInt().coerceAtLeast(1),
             Bitmap.Config.ARGB_8888
         )
         val canvas = Canvas(bitmap)
+        canvas.scale(RASTER_SCALE, RASTER_SCALE)
         canvas.translate(-left, -top)
         canvas.drawPath(path, paint)
         return bitmap

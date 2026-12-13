@@ -18,7 +18,8 @@ object PageRenderer {
 
     /**
      * Composes the visible form of [page] in a single, shared order:
-     * decode (EXIF-aware, longest side capped to [maxDim]) -> user rotation -> perspective crop
+     * decode (EXIF-aware, longest side landed on [maxDim]; [upscale] interpolates small sources
+     * up to it for the PDF export) -> user rotation -> perspective crop
      * -> page filter -> signature overlay.
      *
      * With [includeSignature] false the signature is left out; the review pager draws it as a
@@ -39,9 +40,10 @@ object PageRenderer {
         context: Context,
         page: PageEntity,
         maxDim: Int,
-        includeSignature: Boolean = true
+        includeSignature: Boolean = true,
+        upscale: Boolean = false
     ): Bitmap? {
-        val base = ImageOps.decodeSampled(page.originalPath, maxDim) ?: return null
+        val base = ImageOps.decodeSampled(page.originalPath, maxDim, upscale) ?: return null
         val rotated = ImageOps.rotate(base, page.rotation)
         // ImageOps.rotate never recycles its input, so base is dead as soon as rotated exists;
         // the guard only protects us if that contract ever changes to "may return the input".
@@ -56,7 +58,10 @@ object PageRenderer {
         if (!includeSignature) return filtered
         val overlay = PageCodecs.decodeSignature(page.signature) ?: return filtered
         val signatureFile = StoragePaths(context.filesDir).signatureFile(overlay.fileName)
-        val signature = BitmapFactory.decodeFile(signatureFile.absolutePath) ?: return filtered
+        // Old PNGs kept the whole pad canvas; trimming here lets every stored signature fill
+        // its placement box at the same scale the preview shows.
+        val signature = BitmapFactory.decodeFile(signatureFile.absolutePath)
+            ?.let(ImageOps::trimTransparent) ?: return filtered
         // A missing/failed copy leaves the page exactly as it was without the signature.
         val result = filtered.copy(Bitmap.Config.ARGB_8888, true) ?: run {
             signature.recycle()
