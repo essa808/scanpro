@@ -35,6 +35,9 @@ class MainActivity : AppCompatActivity() {
     private val app by lazy { application as ScanProApp }
     private var allDocuments: List<DocumentEntity> = emptyList()
     private var query: String = ""
+    private var menuDialog: AlertDialog? = null
+    private var renameDialog: AlertDialog? = null
+    private var deleteDialog: AlertDialog? = null
 
     private val importLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -99,7 +102,7 @@ class MainActivity : AppCompatActivity() {
 
             // Library has documents but the query matches none: hide the "start here" hint.
             filtered.isEmpty() -> {
-                binding.txtEmpty.setText(R.string.no_results)
+                binding.txtEmpty.setText(R.string.search_no_results)
                 binding.txtEmpty.visibility = View.VISIBLE
                 binding.txtEmptyHint.visibility = View.GONE
                 binding.recycler.visibility = View.GONE
@@ -113,9 +116,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        menuDialog?.dismiss()
+        renameDialog?.dismiss()
+        deleteDialog?.dismiss()
+        super.onDestroy()
+    }
+
     private fun showDocumentMenu(document: DocumentEntity) {
         val options = arrayOf(getString(R.string.rename), getString(R.string.delete))
-        AlertDialog.Builder(this)
+        menuDialog = AlertDialog.Builder(this)
             .setTitle(document.title)
             .setItems(options) { _, which ->
                 when (which) {
@@ -128,7 +138,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showRenameDialog(document: DocumentEntity) {
         val input = EditText(this).apply { setText(document.title) }
-        AlertDialog.Builder(this)
+        renameDialog = AlertDialog.Builder(this)
             .setTitle(R.string.rename_title)
             .setView(input)
             .setNegativeButton(R.string.cancel, null)
@@ -142,7 +152,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDeleteDialog(document: DocumentEntity) {
-        AlertDialog.Builder(this)
+        deleteDialog = AlertDialog.Builder(this)
             .setTitle(R.string.delete_title)
             .setMessage(R.string.delete_message)
             .setNegativeButton(R.string.cancel, null)

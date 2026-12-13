@@ -8,6 +8,7 @@ import com.essa.scanpro.data.db.DocumentEntity
 import com.essa.scanpro.databinding.ItemDocumentBinding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -38,11 +39,13 @@ class DocumentAdapter(
         holder.binding.txtTitle.text = document.title
         holder.binding.txtMeta.text =
             holder.binding.root.context.getString(R.string.pages_count, document.pageCount)
+        holder.binding.imageThumb.contentDescription = document.title
         // The tag guards against a recycled holder showing a stale thumbnail.
         holder.binding.imageThumb.tag = document.id
         holder.binding.imageThumb.setImageBitmap(null)
 
-        scope.launch {
+        holder.thumbJob?.cancel()
+        holder.thumbJob = scope.launch {
             val bitmap = ThumbLoader.load(document.thumbPath)
             if (holder.binding.imageThumb.tag == document.id) {
                 holder.binding.imageThumb.setImageBitmap(bitmap)
@@ -56,10 +59,17 @@ class DocumentAdapter(
         }
     }
 
+    override fun onViewRecycled(holder: DocumentHolder) {
+        holder.thumbJob?.cancel()
+        super.onViewRecycled(holder)
+    }
+
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         scope.cancel()
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
-    class DocumentHolder(val binding: ItemDocumentBinding) : RecyclerView.ViewHolder(binding.root)
+    class DocumentHolder(val binding: ItemDocumentBinding) : RecyclerView.ViewHolder(binding.root) {
+        var thumbJob: Job? = null
+    }
 }

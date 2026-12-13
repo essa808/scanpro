@@ -9,7 +9,6 @@
     <string name="search_no_results">لا توجد نتائج</string>
     <string name="empty_library">لا توجد مستندات بعد</string>
     <string name="empty_library_hint">اضغط «مسح جديد» أو «استيراد صور» للبدء</string>
-    <string name="no_results">لا توجد نتائج مطابقة</string>
     <string name="rename">إعادة تسمية</string>
     <string name="delete">حذف</string>
     <string name="cancel">إلغاء</string>
