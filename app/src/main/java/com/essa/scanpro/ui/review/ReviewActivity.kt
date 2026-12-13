@@ -371,7 +371,8 @@ class ReviewActivity : AppCompatActivity() {
         ocrRunning = true
         binding.btnOcr.isEnabled = false
 
-        // Non-cancellable progress: the recognition cannot be interrupted once it has started.
+        // Not user-cancellable; leaving the screen cancels the job, which now also stops the
+        // native engine instead of letting it finish unobserved.
         val progress = AlertDialog.Builder(this)
             .setMessage(R.string.ocr_running)
             .setCancelable(false)
@@ -388,7 +389,14 @@ class ReviewActivity : AppCompatActivity() {
                 } else {
                     // Re-read the row so a crop or rotation written since the click survives.
                     val fresh = app.repository.page(page.id) ?: page
-                    app.repository.updatePage(fresh.copy(ocrText = text))
+                    // A failed write must not throw away a recognition that already succeeded:
+                    // the text is still shown, only its persistence is best-effort.
+                    runCatching { app.repository.updatePage(fresh.copy(ocrText = text)) }
+                        // Cancellation is not a write failure: let the handler below see it.
+                        .onFailure { if (it is CancellationException) throw it }
+                    // Refresh the adapter snapshot, otherwise a later rotate or crop would write
+                    // this stale row back and null the text that was just stored.
+                    reloadPages()
                     startActivity(OcrResultActivity.newIntent(this@ReviewActivity, text))
                 }
             } catch (cancelled: CancellationException) {

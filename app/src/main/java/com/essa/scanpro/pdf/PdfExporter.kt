@@ -53,15 +53,15 @@ object PdfExporter {
     }
 
     /**
-     * First free `<baseName>.pdf` in [directory]: an existing file is never overwritten, the new
-     * one gets a " (2)", " (3)", ... suffix instead. The caller still owns name sanitising.
+     * First free `<baseName>.<extension>` in [directory]: an existing file is never overwritten,
+     * the new one gets a " (2)", " (3)", ... suffix instead. The caller still owns name sanitising.
      */
-    fun uniqueOutput(directory: File, baseName: String): File {
-        val first = File(directory, "$baseName.pdf")
+    fun uniqueOutput(directory: File, baseName: String, extension: String = "pdf"): File {
+        val first = File(directory, "$baseName.$extension")
         if (!first.exists()) return first
         var index = 2
         while (true) {
-            val candidate = File(directory, "$baseName ($index).pdf")
+            val candidate = File(directory, "$baseName ($index).$extension")
             if (!candidate.exists()) return candidate
             index++
         }

@@ -11,10 +11,13 @@ import androidx.lifecycle.lifecycleScope
 import com.essa.scanpro.R
 import com.essa.scanpro.ScanProApp
 import com.essa.scanpro.databinding.ActivityOcrResultBinding
+import com.essa.scanpro.pdf.PdfExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Shows recognised text and lets the user copy it or save it as a plain-text file. */
 class OcrResultActivity : AppCompatActivity() {
@@ -42,7 +45,7 @@ class OcrResultActivity : AppCompatActivity() {
 
         binding.btnCopy.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("OCR", text))
+            clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.ocr), text))
             Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
         }
 
@@ -59,7 +62,10 @@ class OcrResultActivity : AppCompatActivity() {
             // outcome to report, not a crash.
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
-                    val file = File(app.paths.exportsDir, "ocr_${System.currentTimeMillis()}.txt")
+                    // A timestamped name is recognisable later, and uniqueOutput keeps a second
+                    // save of the same second from overwriting the first.
+                    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                    val file = PdfExporter.uniqueOutput(app.paths.exportsDir, "ocr_$stamp", "txt")
                     file.parentFile?.mkdirs()
                     file.writeText(text)
                 }.isSuccess
