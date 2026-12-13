@@ -1,7 +1,6 @@
 package com.essa.scanpro.data
 
 import android.content.Context
-import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import com.essa.scanpro.data.db.AppDatabase
 import com.essa.scanpro.data.db.DocumentDao
@@ -14,23 +13,18 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-class DocumentRepository private constructor(
+/**
+ * Single-writer repository for documents and pages. Every multi-row write runs inside a Room
+ * transaction ([withTransaction]), so it always requires the database — a bare DAO is not
+ * accepted, because it could not make the writes atomic.
+ */
+class DocumentRepository(
     private val context: Context,
-    private val dao: DocumentDao,
-    private val paths: StoragePaths,
-    private val database: RoomDatabase?
+    private val database: AppDatabase,
+    private val paths: StoragePaths
 ) {
 
-    /**
-     * Repository whose multi-row writes run inside a Room transaction ([withTransaction]).
-     * This is the production wiring used by `ScanProApp`.
-     */
-    constructor(context: Context, database: AppDatabase, paths: StoragePaths) :
-        this(context, database.dao(), paths, database)
-
-    /** DAO-only form, kept for source compatibility; it cannot open a Room transaction. */
-    constructor(context: Context, dao: DocumentDao, paths: StoragePaths) :
-        this(context, dao, paths, null)
+    private val dao: DocumentDao = database.dao()
 
     companion object {
         const val MAX_PAGES = 100
@@ -77,7 +71,7 @@ class DocumentRepository private constructor(
         )
         try {
             // Single transaction: a failure cannot persist pageCount = N with zero pages.
-            inTransaction {
+            database.withTransaction {
                 dao.insertDocument(document)
                 dao.insertPages(pages)
             }
@@ -101,7 +95,7 @@ class DocumentRepository private constructor(
         try {
             source.copyTo(destination, overwrite = true)
             if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
-            inTransaction {
+            database.withTransaction {
                 dao.insertPage(page)
                 dao.document(documentId)?.let { document ->
                     dao.updateDocument(
@@ -161,11 +155,6 @@ class DocumentRepository private constructor(
             dao.page(pageId)?.let { dao.updatePage(it.copy(position = index)) }
         }
         touch(documentId, null)
-    }
-
-    private suspend fun <T> inTransaction(block: suspend () -> T): T {
-        val db = database ?: return block()
-        return db.withTransaction { block() }
     }
 
     private fun deleteDocumentDirQuietly(documentId: String) {

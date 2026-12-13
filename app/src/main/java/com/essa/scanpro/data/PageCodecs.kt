@@ -17,14 +17,19 @@ object PageCodecs {
 
     /**
      * Decodes a crop payload produced by [encodeCrop]. The payload must be exactly 8
-     * comma-separated numbers (4 corners x, y); anything else returns null. Values are
-     * clamped into the unit square [0, 1].
+     * comma-separated finite numbers (4 corners x, y); anything else — including `NaN` and
+     * `Infinity`, which Kotlin happily parses but `coerceIn` does not reject — returns null.
+     * Values are clamped into the unit square [0, 1].
      */
     fun decodeCrop(raw: String?): List<QuadPoint>? {
         if (raw.isNullOrBlank()) return null
         val parts = raw.split(",")
         if (parts.size != 8) return null
-        val values = parts.map { it.trim().toFloatOrNull() ?: return null }
+        val values = parts.map { part ->
+            val value = part.trim().toFloatOrNull() ?: return null
+            if (!value.isFinite()) return null
+            value
+        }
         return (0 until 4).map {
             QuadPoint(
                 values[it * 2].coerceIn(0f, 1f),
