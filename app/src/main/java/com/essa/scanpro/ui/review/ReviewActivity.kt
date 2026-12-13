@@ -415,15 +415,19 @@ class ReviewActivity : AppCompatActivity() {
 
     private fun rotateCurrentPage() {
         val page = currentPage() ?: return
-        // A carried signature has to turn with the content or it lands in the wrong place.
-        val rotatedOverlay = PageCodecs.decodeSignature(page.signature)?.let(OverlayMath::rotated)
-        // Crop fractions refer to the rotated dimensions, so they cannot survive a new angle.
-        val rotated = page.copy(
-            rotation = (page.rotation + 90) % 360,
-            crop = null,
-            signature = rotatedOverlay?.let(PageCodecs::encodeSignature)
-        )
         lifecycleScope.launch {
+            // Re-read so a filter, crop or signature written meanwhile is not clobbered.
+            val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
+            // A carried signature has to turn with the content or it lands in the wrong place.
+            val rotatedOverlay = PageCodecs.decodeSignature(fresh.signature)?.let(OverlayMath::rotated)
+            // Crop fractions refer to the rotated dimensions, so they cannot survive a new angle.
+            val rotated = fresh.copy(
+                rotation = (fresh.rotation + 90) % 360,
+                crop = null,
+                // Keep an unreadable stored payload untouched instead of dropping it.
+                signature = if (fresh.signature == null) null
+                else rotatedOverlay?.let(PageCodecs::encodeSignature) ?: fresh.signature
+            )
             app.repository.updatePage(rotated)
             reloadPages()
         }

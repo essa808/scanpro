@@ -24,7 +24,8 @@ object PageRenderer {
      * must clear it rather than reinterpret it.
      *
      * The filter and the signature run last, on the already rotated and cropped result, so the
-     * review preview and PDF export keep composing pages identically.
+     * review preview and PDF export keep composing pages identically. The overlay is a page-space
+     * stamp: a later crop does not perspective-remap it (accepted in v1; re-place it manually).
      *
      * Each stage supersedes the previous bitmap, so every intermediate full-size allocation is
      * recycled as soon as its successor exists. Only the returned bitmap stays alive.

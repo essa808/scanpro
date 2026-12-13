@@ -23,7 +23,7 @@
         <activity
             android:name=".ui.capture.CaptureActivity"
             android:exported="false"
-            android:theme="@style/Theme.ScanPro" />
+            android:theme="@style/Theme.ScanPro.Capture" />
 
         <activity
             android:name=".ui.review.ReviewActivity"

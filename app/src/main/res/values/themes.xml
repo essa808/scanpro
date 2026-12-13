@@ -10,4 +10,10 @@
         <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
         <item name="android:windowBackground">@color/page_background</item>
     </style>
+
+    <!-- The capture screen is black edge-to-edge, so its status area needs light icons. -->
+    <style name="Theme.ScanPro.Capture" parent="Theme.ScanPro">
+        <item name="android:statusBarColor">@color/black</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">false</item>
+    </style>
 </resources>

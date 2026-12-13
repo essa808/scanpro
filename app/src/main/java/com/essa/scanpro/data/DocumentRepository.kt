@@ -99,7 +99,6 @@ class DocumentRepository(
         )
         try {
             source.copyTo(destination, overwrite = true)
-            if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
             database.withTransaction {
                 dao.insertPage(page)
                 dao.document(documentId)?.let { document ->
@@ -117,6 +116,8 @@ class DocumentRepository(
             destination.delete()
             throw t
         }
+        // Same rule as createDocument: the tmp source is only baggage once the row is durable.
+        if (source.absolutePath.startsWith(paths.tmpDir.absolutePath)) source.delete()
         return page
     }
 
