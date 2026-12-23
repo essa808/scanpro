@@ -7,7 +7,7 @@
 - `./gradlew :app:assembleRelease`
 
 ## التثبيت
-- ثبّت `ScanPro-<date>.apk` على أندرويد 7 أو أحدث.
+- حمّل أحدث نسخة من الرابط الثابت: https://github.com/essa808/scanpro/releases/latest/download/ScanPro.apk وثبّتها على أندرويد 7 أو أحدث.
 
 ## التوقيع
 - بصمة SHA-1 لمفتاح الإصدار (لازمة لعميل OAuth في Google Cloud): انظر `docs/signing-sha1.txt`.
