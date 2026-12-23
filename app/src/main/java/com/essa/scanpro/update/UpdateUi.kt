@@ -23,11 +23,15 @@ class UpdateUi(private val activity: AppCompatActivity) {
     private var permissionDialog: AlertDialog? = null
     private var progressDialog: AlertDialog? = null
 
+    private val prefs by lazy { activity.getSharedPreferences("update", android.content.Context.MODE_PRIVATE) }
+
+    // PendingOffer survives process death while the user is on the system's unknown-sources screen.
     private val permissionLauncher = activity.registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        val info = pendingInstall
+        val info = pendingInstall ?: loadPending()
         pendingInstall = null
+        clearPending()
         if (info == null) return@registerForActivityResult
         if (UpdateManager.canInstall(activity)) {
             downloadAndInstall(info)
@@ -86,10 +90,14 @@ class UpdateUi(private val activity: AppCompatActivity) {
             return
         }
         pendingInstall = info
+        savePending(info)
         permissionDialog = AlertDialog.Builder(activity)
             .setTitle(R.string.update_permission_title)
             .setMessage(R.string.update_permission_message)
-            .setNegativeButton(R.string.cancel) { _, _ -> pendingInstall = null }
+            .setNegativeButton(R.string.cancel) { _, _ ->
+                pendingInstall = null
+                clearPending()
+            }
             .setPositiveButton(R.string.update_permission_go) { _, _ ->
                 try {
                     permissionLauncher.launch(
@@ -100,13 +108,33 @@ class UpdateUi(private val activity: AppCompatActivity) {
                     )
                 } catch (e: ActivityNotFoundException) {
                     pendingInstall = null
+                    clearPending()
                     toast(R.string.update_install_failed)
                 }
             }
             .show()
     }
 
+    private fun savePending(info: UpdateInfo) {
+        prefs.edit()
+            .putString("version", info.versionName)
+            .putString("url", info.downloadUrl)
+            .putString("notes", info.notes)
+            .apply()
+    }
+
+    private fun loadPending(): UpdateInfo? {
+        val version = prefs.getString("version", null) ?: return null
+        val url = prefs.getString("url", null) ?: return null
+        return UpdateInfo(version, url, prefs.getString("notes", "").orEmpty())
+    }
+
+    private fun clearPending() {
+        prefs.edit().clear().apply()
+    }
+
     private fun downloadAndInstall(info: UpdateInfo) {
+        clearPending()
         val progressBinding = DialogUpdateProgressBinding.inflate(LayoutInflater.from(activity))
         progressDialog = AlertDialog.Builder(activity, com.google.android.material.R.style.ThemeOverlay_Material3_MaterialAlertDialog_Centered)
             .setView(progressBinding.root)
