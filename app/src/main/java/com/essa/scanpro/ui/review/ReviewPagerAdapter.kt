@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.RecyclerView
@@ -35,6 +36,9 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
 
     /** Where a finger drag or pinch ended, so the activity can persist the placement. */
     var onSignaturePlaced: ((pageId: String, placement: SignatureOverlayData) -> Unit)? = null
+
+    /** A tap on the signature without a drag, used to bring back its placement controls. */
+    var onSignatureTapped: (() -> Unit)? = null
 
     private val items = mutableListOf<PageEntity>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -142,12 +146,15 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
 
         // Gesture bookkeeping, all in root-local pixels (the root never moves).
         private var dragging = false
+        private var moved = false
         private var startOverlay: SignatureOverlayData? = null
         private var downX = 0f
         private var downY = 0f
         private var pinchSpan = 0f
         private var pinching = false
         private var pinchFrozen = false
+        private val touchSlop =
+            ViewConfiguration.get(binding.root.context).scaledTouchSlop.toFloat()
 
         fun show(
             page: PageEntity,
@@ -234,6 +241,7 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (!dragging) return false
+                    moved = true
                     pinching = true
                     pinchSpan = span(event)
                     return true
@@ -247,11 +255,13 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
                         val scale = widthFrac / base.widthFrac
                         binding.signatureOverlay.scaleX = scale
                         binding.signatureOverlay.scaleY = scale
+                        moved = true
                     } else if (!pinching && !pinchFrozen) {
-                        binding.signatureOverlay.translationX =
-                            event.x - downX
-                        binding.signatureOverlay.translationY =
-                            event.y - downY
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (hypot(dx, dy) > touchSlop) moved = true
+                        binding.signatureOverlay.translationX = dx
+                        binding.signatureOverlay.translationY = dy
                     }
                     return true
                 }
@@ -263,13 +273,16 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
                     }
                     return true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) commitGesture()
-                    dragging = false
-                    startOverlay = null
-                    pinching = false
-                    pinchFrozen = false
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                MotionEvent.ACTION_UP -> {
+                    val dragged = moved
+                    if (dragging && dragged) commitGesture()
+                    resetGesture(v)
+                    if (!dragged) onSignatureTapped?.invoke()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (dragging && moved) commitGesture()
+                    resetGesture(v)
                     return true
                 }
             }
@@ -278,6 +291,7 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
 
         private fun startGesture(event: MotionEvent) {
             dragging = true
+            moved = false
             startOverlay = overlay
             downX = event.x
             downY = event.y
@@ -290,6 +304,15 @@ class ReviewPagerAdapter : RecyclerView.Adapter<ReviewPagerAdapter.PageHolder>()
             binding.signatureOverlay.scaleY = 1f
             // Without this the pager would steal every horizontal drag as a page turn.
             binding.root.parent?.requestDisallowInterceptTouchEvent(true)
+        }
+
+        private fun resetGesture(v: View) {
+            dragging = false
+            moved = false
+            startOverlay = null
+            pinching = false
+            pinchFrozen = false
+            v.parent?.requestDisallowInterceptTouchEvent(false)
         }
 
         private fun commitGesture() {

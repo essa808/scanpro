@@ -61,6 +61,9 @@ class MainActivity : AppCompatActivity() {
         binding.fabScan.setOnClickListener {
             startActivity(Intent(this, CaptureActivity::class.java))
         }
+        binding.fabImport.setOnClickListener {
+            importLauncher.launch(arrayOf("image/*"))
+        }
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_import -> {

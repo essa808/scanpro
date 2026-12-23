@@ -31,6 +31,7 @@ import com.essa.scanpro.databinding.ActivityReviewBinding
 import com.essa.scanpro.databinding.DialogCropBinding
 import com.essa.scanpro.databinding.DialogExportBinding
 import com.essa.scanpro.databinding.DialogExportProgressBinding
+import com.essa.scanpro.export.ImageExporter
 import com.essa.scanpro.imaging.DocumentDetector
 import com.essa.scanpro.imaging.ImageOps
 import com.essa.scanpro.imaging.QuadPoint
@@ -121,6 +122,9 @@ class ReviewActivity : AppCompatActivity() {
     private var pendingSignatureEdit: SignatureOverlayData? = null
     private var pendingSignatureEditPageId: String? = null
 
+    /** The placement controls are shown only while the user is editing a signature. */
+    private var signatureEditing = false
+
     private val addPageLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { reloadPages() }
@@ -184,6 +188,10 @@ class ReviewActivity : AppCompatActivity() {
                 }
             }
         }
+        adapter.onSignatureTapped = {
+            signatureEditing = true
+            updateSignatureControls()
+        }
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 // A page can carry a different filter: re-tick the chips to match.
@@ -192,7 +200,8 @@ class ReviewActivity : AppCompatActivity() {
         })
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                // The placement controls only make sense on a page that carries a signature.
+                // Controls belong to the page being edited; a page turn collapses them.
+                signatureEditing = false
                 updateSignatureControls()
             }
         })
@@ -205,7 +214,7 @@ class ReviewActivity : AppCompatActivity() {
         binding.btnExport.setOnClickListener { showExportDialog() }
         binding.btnOcr.setOnClickListener { runOcr() }
         binding.btnSignature.setOnClickListener { showSignaturePicker() }
-        binding.btnShare.setOnClickListener { shareCurrentDocument() }
+        binding.btnShare.setOnClickListener { showShareChooser() }
         binding.btnSignUp.setOnClickListener { nudgeSignature(0f, -0.03f) }
         binding.btnSignDown.setOnClickListener { nudgeSignature(0f, 0.03f) }
         binding.btnSignLeftMove.setOnClickListener { nudgeSignature(-0.03f, 0f) }
@@ -228,12 +237,17 @@ class ReviewActivity : AppCompatActivity() {
             val page = currentPage() ?: return@setOnClickListener
             pendingSignatureEdit = null
             pendingSignatureEditPageId = null
+            signatureEditing = false
             lifecycleScope.launch {
                 // Re-read the row so a crop/rotation written since this snapshot survives.
                 val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
                 app.repository.updatePage(fresh.copy(signature = null))
                 reloadPages()
             }
+        }
+        binding.btnSignSave.setOnClickListener {
+            signatureEditing = false
+            updateSignatureControls()
         }
 
         // Chips must exist before the first load, since every reload syncs them to the page.
@@ -340,10 +354,13 @@ class ReviewActivity : AppCompatActivity() {
         }
     }
 
-    /** Keeps the placement row visible only on a page that actually carries a signature. */
+    /**
+     * Shows the placement row only while a signature is being edited on the current page. The
+     * row collapses on «حفظ» and comes back when the signature itself is tapped.
+     */
     private fun updateSignatureControls() {
-        binding.signActions.visibility =
-            if (currentPage()?.signature != null) View.VISIBLE else View.GONE
+        val editing = signatureEditing && currentPage()?.signature != null
+        binding.signActions.visibility = if (editing) View.VISIBLE else View.GONE
     }
 
     private fun showSignaturePicker() {
@@ -378,6 +395,8 @@ class ReviewActivity : AppCompatActivity() {
         pendingSignatureEditPageId = null
         // Default placement: horizontally centred, low on the page, where a signature belongs.
         val overlay = SignatureOverlayData(0.5f, 0.6f, 0.4f, 0f, fileName, color)
+        // A new signature opens straight into editing, so its placement row is shown.
+        signatureEditing = true
         lifecycleScope.launch {
             // Re-read the row so a crop/rotation written since this snapshot survives.
             val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
@@ -661,6 +680,7 @@ class ReviewActivity : AppCompatActivity() {
         // Rotation rewrites the overlay frame, so an earlier unsaved placement no longer applies.
         pendingSignatureEdit = null
         pendingSignatureEditPageId = null
+        signatureEditing = false
         lifecycleScope.launch {
             // Re-read so a filter, crop or signature written meanwhile is not clobbered.
             val fresh = runCatching { app.repository.page(page.id) }.getOrNull() ?: page
@@ -698,7 +718,7 @@ class ReviewActivity : AppCompatActivity() {
     }
 
     private fun showExportDialog() {
-        if (exporting) return
+        if (exporting || sharing) return
         lifecycleScope.launch {
             // Resolve the name first so the field never shows a stale or flickering value.
             val defaultName = app.repository.document(documentId)?.title
@@ -712,13 +732,21 @@ class ReviewActivity : AppCompatActivity() {
                 95 -> dialogBinding.radioHigh.isChecked = true
                 else -> dialogBinding.radioMedium.isChecked = true
             }
+            // Page size and password only apply to a PDF, so images hide those rows.
+            dialogBinding.radioFormat.setOnCheckedChangeListener { _, checkedId ->
+                val visibility =
+                    if (checkedId == R.id.radioFormatImages) View.GONE else View.VISIBLE
+                dialogBinding.labelSize.visibility = visibility
+                dialogBinding.radioSize.visibility = visibility
+                dialogBinding.editPassword.visibility = visibility
+            }
 
             exportOptionsDialog?.dismiss()
             val dialog = AlertDialog.Builder(this@ReviewActivity)
                 .setTitle(R.string.export_title)
                 .setView(dialogBinding.root)
                 .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.export_pdf) { _, _ ->
+                .setPositiveButton(R.string.export_action) { _, _ ->
                     val name = dialogBinding.editName.text.toString().trim()
                         .ifEmpty { getString(R.string.untitled) }
                     val quality = when (dialogBinding.radioQuality.checkedRadioButtonId) {
@@ -726,13 +754,83 @@ class ReviewActivity : AppCompatActivity() {
                         R.id.radioHigh -> 95
                         else -> 85
                     }
-                    val a4 = dialogBinding.radioSize.checkedRadioButtonId == R.id.radioA4
-                    val password = dialogBinding.editPassword.text.toString().ifBlank { null }
-                    exportPdf(name, a4, quality, password)
+                    if (dialogBinding.radioFormat.checkedRadioButtonId == R.id.radioFormatImages) {
+                        exportImages(name, quality)
+                    } else {
+                        val a4 = dialogBinding.radioSize.checkedRadioButtonId == R.id.radioA4
+                        val password = dialogBinding.editPassword.text.toString().ifBlank { null }
+                        exportPdf(name, a4, quality, password)
+                    }
                 }
                 .create()
             exportOptionsDialog = dialog
             dialog.show()
+        }
+    }
+
+    /** Letters and digits of any script survive; path-hostile characters collapse. */
+    private fun safeFileName(name: String): String =
+        name.replace(Regex("[^\\p{L}\\p{N} _-]"), "_")
+            .take(60)
+            .trim()
+            .ifEmpty { getString(R.string.untitled) }
+
+    private fun defaultQuality(): Int =
+        getSharedPreferences("settings", MODE_PRIVATE).getInt("quality", 85)
+
+    /**
+     * Exports every page as its own JPEG into the exports folder, then opens the share chooser
+     * with all of them so the user can send or save them right away.
+     */
+    private fun exportImages(name: String, quality: Int) {
+        if (exporting || sharing) return
+        exporting = true
+        binding.btnExport.isEnabled = false
+
+        // Non-cancellable progress: dismissing it mid-write would only hide the failure.
+        val progress = AlertDialog.Builder(this)
+            .setView(DialogExportProgressBinding.inflate(layoutInflater).root)
+            .setCancelable(false)
+            .create()
+        exportDialog = progress
+        progress.show()
+
+        lifecycleScope.launch {
+            try {
+                val safeName = safeFileName(name)
+                val files = ImageExporter.export(
+                    this@ReviewActivity,
+                    app.repository.pages(documentId),
+                    app.paths.exportsDir,
+                    safeName,
+                    quality
+                )
+                progress.dismiss()
+                Toast.makeText(
+                    this@ReviewActivity,
+                    getString(R.string.export_images_done, files.size),
+                    Toast.LENGTH_SHORT
+                ).show()
+                val shared = runCatching {
+                    ShareUtils.shareFiles(this@ReviewActivity, files, "image/jpeg")
+                }.isSuccess
+                if (!shared) {
+                    Toast.makeText(this@ReviewActivity, R.string.share_failed, Toast.LENGTH_LONG)
+                        .show()
+                }
+            } catch (cancelled: CancellationException) {
+                // Rotation or exit cancelled the export; ImageExporter already deleted the
+                // files written so far, and onDestroy dismissed the progress dialog.
+                throw cancelled
+            } catch (error: Throwable) {
+                progress.dismiss()
+                Toast.makeText(this@ReviewActivity, R.string.export_failed, Toast.LENGTH_LONG)
+                    .show()
+            } finally {
+                if (exportDialog === progress) exportDialog = null
+                exporting = false
+                binding.btnExport.isEnabled = true
+            }
         }
     }
 
@@ -753,10 +851,7 @@ class ReviewActivity : AppCompatActivity() {
             try {
                 // Letters and digits of any script survive; path-hostile characters collapse.
                 // The cap keeps multi-byte titles inside the filesystem's name limit.
-                val safeName = name.replace(Regex("[^\\p{L}\\p{N} _-]"), "_")
-                    .take(60)
-                    .trim()
-                    .ifEmpty { getString(R.string.untitled) }
+                val safeName = safeFileName(name)
                 val output = withContext(Dispatchers.IO) {
                     PdfExporter.uniqueOutput(app.paths.exportsDir, safeName)
                 }
@@ -791,11 +886,29 @@ class ReviewActivity : AppCompatActivity() {
         }
     }
 
+    /** Asks whether to share the document as a PDF or as one JPG per page. */
+    private fun showShareChooser() {
+        if (exporting || sharing) return
+        val options = arrayOf(
+            getString(R.string.share_pdf),
+            getString(R.string.share_images)
+        )
+        shareDialog?.dismiss()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.share_choose)
+            .setItems(options) { _, which ->
+                if (which == 0) sharePdf() else shareImages()
+            }
+            .create()
+        shareDialog = dialog
+        dialog.show()
+    }
+
     /**
      * Shares the document as a PDF exported on the spot, so what the recipient gets always
      * matches the pages on screen. Mirrors [exportPdf]'s progress and cancellation behaviour.
      */
-    private fun shareCurrentDocument() {
+    private fun sharePdf() {
         if (exporting || sharing) return
         sharing = true
         binding.btnShare.isEnabled = false
@@ -820,7 +933,7 @@ class ReviewActivity : AppCompatActivity() {
                     app.repository.pages(documentId),
                     output,
                     a4 = true,
-                    quality = getSharedPreferences("settings", MODE_PRIVATE).getInt("quality", 85),
+                    quality = defaultQuality(),
                     password = null
                 )
                 progress.dismiss()
@@ -835,6 +948,51 @@ class ReviewActivity : AppCompatActivity() {
             } catch (cancelled: CancellationException) {
                 // Rotation or exit cancelled the share; PdfExporter already deleted the partial
                 // file, and onDestroy dismissed the progress dialog.
+                throw cancelled
+            } catch (error: Throwable) {
+                progress.dismiss()
+                Toast.makeText(this@ReviewActivity, R.string.export_failed, Toast.LENGTH_LONG)
+                    .show()
+            } finally {
+                if (shareDialog === progress) shareDialog = null
+                sharing = false
+                binding.btnShare.isEnabled = true
+            }
+        }
+    }
+
+    /** Shares one JPEG per page, rendered on the spot at print resolution. */
+    private fun shareImages() {
+        if (exporting || sharing) return
+        sharing = true
+        binding.btnShare.isEnabled = false
+
+        val progress = AlertDialog.Builder(this)
+            .setView(DialogExportProgressBinding.inflate(layoutInflater).root)
+            .setCancelable(false)
+            .create()
+        shareDialog = progress
+        progress.show()
+
+        lifecycleScope.launch {
+            try {
+                val files = ImageExporter.export(
+                    this@ReviewActivity,
+                    app.repository.pages(documentId),
+                    app.paths.exportsDir,
+                    "share",
+                    defaultQuality()
+                )
+                progress.dismiss()
+                // A missing chooser target must not crash an otherwise successful export.
+                val shared = runCatching {
+                    ShareUtils.shareFiles(this@ReviewActivity, files, "image/jpeg")
+                }.isSuccess
+                if (!shared) {
+                    Toast.makeText(this@ReviewActivity, R.string.share_failed, Toast.LENGTH_LONG)
+                        .show()
+                }
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
                 progress.dismiss()

@@ -4,6 +4,7 @@
     <string name="scan_new">مسح جديد</string>
     <string name="open_last">فتح آخر مستند</string>
     <string name="import_images">استيراد صور</string>
+    <string name="import_short">استيراد</string>
     <string name="library">المكتبة</string>
     <string name="search_hint">ابحث في المستندات</string>
     <string name="search_no_results">لا توجد نتائج</string>
@@ -41,7 +42,12 @@
     <string name="filter_gray">رمادي</string>
     <string name="filter_lighten">تفتيح</string>
     <string name="export_pdf">تصدير PDF</string>
-    <string name="export_title">تصدير PDF</string>
+    <string name="export_title">تصدير</string>
+    <string name="export_action">تصدير</string>
+    <string name="export_format">الصيغة</string>
+    <string name="format_pdf">PDF</string>
+    <string name="format_images">صور JPG</string>
+    <string name="export_images_done">تم حفظ %1$d صورة</string>
     <string name="file_name">اسم الملف</string>
     <string name="quality">الجودة</string>
     <string name="quality_low">منخفضة</string>
@@ -87,6 +93,8 @@
     <string name="sign_bigger">تكبير</string>
     <string name="share">مشاركة</string>
     <string name="share_pdf">مشاركة PDF</string>
+    <string name="share_choose">مشاركة كـ</string>
+    <string name="share_images">مشاركة كصور JPG</string>
     <string name="share_text">مشاركة النص</string>
     <string name="share_failed">تعذر فتح قائمة المشاركة</string>
     <string name="settings">الإعدادات</string>
@@ -115,7 +123,7 @@
     <string name="merge_title">دمج الصفحات</string>
     <string name="merge_mode_stack">فوق بعض</string>
     <string name="merge_mode_overlay">تراكب</string>
-    <string name="merge_hint_stack">الصورتين تنرتب وحدة فوق الثانية في نفس الصفحة</string>
+    <string name="merge_hint_stack">اسحب أي صورة لتحريكها وبإصبعين لتكبيرها أو تصغيرها، وحدة فوق الثانية</string>
     <string name="merge_hint_overlay">اسحب الصورة للتحريك، وبإصبعين للتكبير والتصغير</string>
     <string name="merge_choose_page">اختر الصفحة الثانية للدمج</string>
     <string name="merge_page_item">صفحة %1$d</string>

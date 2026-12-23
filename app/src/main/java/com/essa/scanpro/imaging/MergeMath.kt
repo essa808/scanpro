@@ -33,10 +33,33 @@ data class StackLayout(
         get() = MergeRect(0f, (topHeight + gap).toFloat(), width.toFloat(), bottomHeight.toFloat())
 }
 
+/** Where one image sits on the stacked sheet, as fractions of the sheet. */
+data class StackImagePlacement(
+    val xFrac: Float = 0.5f,
+    val yFrac: Float = 0.5f,
+    val widthFrac: Float = 1f
+)
+
+/** Both images' placements on the stacked sheet. */
+data class StackPlacement(
+    val top: StackImagePlacement = StackImagePlacement(),
+    val bottom: StackImagePlacement = StackImagePlacement()
+)
+
+/** Final destination boxes of both images on the stacked sheet, in sheet pixels. */
+data class StackRects(
+    val sheetWidth: Int,
+    val sheetHeight: Int,
+    val top: MergeRect,
+    val bottom: MergeRect
+)
+
 object MergeMath {
 
     const val MIN_WIDTH_FRAC = 0.1f
     const val MAX_WIDTH_FRAC = 0.9f
+    const val MIN_STACK_WIDTH_FRAC = 0.25f
+    const val MAX_STACK_WIDTH_FRAC = 1f
 
     /**
      * Destination box of the top image inside the base page, in base-page pixels. Like the
@@ -134,6 +157,96 @@ object MergeMath {
             gap = gap,
             topHeight = scaledTop,
             bottomHeight = scaledBottom
+        )
+    }
+
+    /** Each image centred in its own slot at full sheet width: the unmodified stack layout. */
+    fun defaultStackPlacement(layout: StackLayout): StackPlacement {
+        require(layout.width > 0 && layout.height > 0) { "invalid stack layout" }
+        val height = layout.height.toFloat()
+        return StackPlacement(
+            top = StackImagePlacement(
+                xFrac = 0.5f,
+                yFrac = (layout.topHeight / 2f) / height,
+                widthFrac = 1f
+            ),
+            bottom = StackImagePlacement(
+                xFrac = 0.5f,
+                yFrac = (layout.topHeight + layout.gap + layout.bottomHeight / 2f) / height,
+                widthFrac = 1f
+            )
+        )
+    }
+
+    /**
+     * Destination boxes of both images on the stacked sheet. Unlike the overlay, width is keyed
+     * off the sheet width, so [StackImagePlacement.widthFrac] is a fraction of the whole sheet.
+     */
+    fun stackRects(
+        layout: StackLayout,
+        topWidth: Int,
+        topHeight: Int,
+        bottomWidth: Int,
+        bottomHeight: Int,
+        placement: StackPlacement
+    ): StackRects {
+        val sheetWidth = layout.width.toFloat()
+        val sheetHeight = layout.height.toFloat()
+        return StackRects(
+            sheetWidth = layout.width,
+            sheetHeight = layout.height,
+            top = stackRect(placement.top, sheetWidth, sheetHeight, topWidth, topHeight),
+            bottom = stackRect(placement.bottom, sheetWidth, sheetHeight, bottomWidth, bottomHeight)
+        )
+    }
+
+    private fun stackRect(
+        image: StackImagePlacement,
+        sheetWidth: Float,
+        sheetHeight: Float,
+        imageWidth: Int,
+        imageHeight: Int
+    ): MergeRect {
+        val width = image.widthFrac * sheetWidth
+        val height = if (imageWidth > 0) width * imageHeight / imageWidth else width
+        return MergeRect(
+            left = image.xFrac * sheetWidth - width / 2f,
+            top = image.yFrac * sheetHeight - height / 2f,
+            width = width,
+            height = height
+        )
+    }
+
+    /**
+     * Applies a finger gesture to one stacked image: [dxPx]/[dyPx] is the drag in view pixels and
+     * [scale] the pinch factor; [viewScale] converts view pixels to sheet pixels (the preview is
+     * fitted into the screen). The image stays inside the sheet and its width in the allowed
+     * range, mirroring the overlay's gesture contract.
+     */
+    fun transformedStack(
+        start: StackImagePlacement,
+        imageWidth: Int,
+        imageHeight: Int,
+        dxPx: Float,
+        dyPx: Float,
+        scale: Float,
+        sheetWidth: Int,
+        sheetHeight: Int,
+        viewScale: Float
+    ): StackImagePlacement {
+        if (sheetWidth <= 0 || sheetHeight <= 0 || viewScale <= 0f) return start
+        val widthFrac = (start.widthFrac * scale)
+            .coerceIn(MIN_STACK_WIDTH_FRAC, MAX_STACK_WIDTH_FRAC)
+        val boxWidth = widthFrac * sheetWidth
+        val boxHeight = if (imageWidth > 0) boxWidth * imageHeight / imageWidth else boxWidth
+        val halfX = boxWidth / (2f * sheetWidth)
+        val halfY = boxHeight / (2f * sheetHeight)
+        val x = start.xFrac + dxPx / (sheetWidth * viewScale)
+        val y = start.yFrac + dyPx / (sheetHeight * viewScale)
+        return StackImagePlacement(
+            xFrac = clampAxis(x, halfX),
+            yFrac = clampAxis(y, halfY),
+            widthFrac = widthFrac
         )
     }
 }

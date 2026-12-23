@@ -26,12 +26,21 @@ object MergeComposer {
     }
 
     /**
-     * Draws [top] above [bottom] on one white sheet at [MergeMath.stack]'s layout, or returns
-     * null when the layout is invalid or the sheet could not be allocated.
+     * Draws [top] above [bottom] on one white sheet at [MergeMath.stack]'s layout, or at the
+     * caller's [placement] on that sheet, or returns null when the layout is invalid or the sheet
+     * could not be allocated.
      */
-    fun composeStacked(top: Bitmap, bottom: Bitmap): Bitmap? {
+    fun composeStacked(
+        top: Bitmap,
+        bottom: Bitmap,
+        placement: StackPlacement? = null
+    ): Bitmap? {
         val layout = MergeMath.stack(top.width, top.height, bottom.width, bottom.height)
             ?: return null
+        val chosen = placement ?: MergeMath.defaultStackPlacement(layout)
+        val rects = MergeMath.stackRects(
+            layout, top.width, top.height, bottom.width, bottom.height, chosen
+        )
         val result = try {
             Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
         } catch (error: Throwable) {
@@ -40,14 +49,14 @@ object MergeComposer {
         val canvas = Canvas(result)
         canvas.drawColor(Color.WHITE)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        val topRect = layout.topRect
+        val topRect = rects.top
         canvas.drawBitmap(
             top,
             null,
             RectF(topRect.left, topRect.top, topRect.left + topRect.width, topRect.top + topRect.height),
             paint
         )
-        val bottomRect = layout.bottomRect
+        val bottomRect = rects.bottom
         canvas.drawBitmap(
             bottom,
             null,

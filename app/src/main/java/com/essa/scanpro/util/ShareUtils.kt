@@ -17,6 +17,22 @@ object ShareUtils {
         context.startActivity(Intent.createChooser(intent, null))
     }
 
+    fun shareFiles(context: Context, files: List<File>, mimeType: String) {
+        if (files.size == 1) {
+            shareFile(context, files.first(), mimeType)
+            return
+        }
+        val uris = ArrayList(
+            files.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }
+        )
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = mimeType
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, null))
+    }
+
     fun shareText(context: Context, text: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

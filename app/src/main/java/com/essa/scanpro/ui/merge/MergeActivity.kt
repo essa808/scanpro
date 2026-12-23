@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -19,8 +20,14 @@ import com.essa.scanpro.databinding.ActivityMergeBinding
 import com.essa.scanpro.imaging.MergeComposer
 import com.essa.scanpro.imaging.MergeMath
 import com.essa.scanpro.imaging.MergePlacement
+import com.essa.scanpro.imaging.MergeRect
 import com.essa.scanpro.imaging.PageRenderer
+import com.essa.scanpro.imaging.StackImagePlacement
+import com.essa.scanpro.imaging.StackLayout
+import com.essa.scanpro.imaging.StackPlacement
 import com.essa.scanpro.pdf.PdfExporter
+import com.essa.scanpro.signature.OverlayMath
+import com.essa.scanpro.signature.ViewFit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -64,14 +71,16 @@ class MergeActivity : AppCompatActivity() {
     private var topPage: PageEntity? = null
     private var baseBitmap: Bitmap? = null
     private var topBitmap: Bitmap? = null
-    private var stackedPreview: Bitmap? = null
-    private var composingStack = false
     private var mode = MODE_STACK
     private var baseWidth = 0
     private var baseHeight = 0
     private var topWidth = 0
     private var topHeight = 0
     private var placement = MergePlacement()
+
+    /** The stacked sheet and where each image sits on it; null until the pages are rendered. */
+    private var stackLayout: StackLayout? = null
+    private var stackPlacement: StackPlacement? = null
 
     private var dragging = false
     private var startPlacement: MergePlacement? = null
@@ -80,6 +89,15 @@ class MergeActivity : AppCompatActivity() {
     private var pinchSpan = 0f
     private var pinching = false
     private var pinchFrozen = false
+
+    // Stacked-mode gesture state: the touched image view and its placement at finger-down.
+    private var stackTarget: ImageView? = null
+    private var stackStart: StackImagePlacement? = null
+    private var stackDownX = 0f
+    private var stackDownY = 0f
+    private var stackPinchSpan = 0f
+    private var stackPinching = false
+    private var stackPinchFrozen = false
 
     private var merging = false
     private var previewDialog: AlertDialog? = null
@@ -105,12 +123,30 @@ class MergeActivity : AppCompatActivity() {
                 it.getFloat("merge_w", placement.widthFrac)
             )
             mode = if (it.getString("merge_mode") == MODE_OVERLAY) MODE_OVERLAY else MODE_STACK
+            if (it.containsKey("stack_top_w")) {
+                stackPlacement = StackPlacement(
+                    StackImagePlacement(
+                        it.getFloat("stack_top_x", 0.5f),
+                        it.getFloat("stack_top_y", 0.5f),
+                        it.getFloat("stack_top_w", 1f)
+                    ),
+                    StackImagePlacement(
+                        it.getFloat("stack_bottom_x", 0.5f),
+                        it.getFloat("stack_bottom_y", 0.5f),
+                        it.getFloat("stack_bottom_w", 1f)
+                    )
+                )
+            }
         }
 
         binding.btnCancelMerge.setOnClickListener { finish() }
         binding.btnApplyMerge.setOnClickListener { confirmMerge() }
         binding.mergeRoot.setOnTouchListener { v, event -> onTouch(v, event) }
-        binding.baseImage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionTop() }
+        binding.mergeRoot.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) {
+                if (mode == MODE_STACK) positionStack() else positionTop()
+            }
+        }
         binding.modeGroup.check(
             if (mode == MODE_STACK) R.id.btnModeStack else R.id.btnModeOverlay
         )
@@ -185,6 +221,12 @@ class MergeActivity : AppCompatActivity() {
     private fun setMode(newMode: String) {
         if (mode == newMode) return
         mode = newMode
+        // A gesture in flight belongs to the mode being left.
+        resetStackGesture()
+        dragging = false
+        startPlacement = null
+        pinching = false
+        pinchFrozen = false
         applyMode()
     }
 
@@ -200,8 +242,14 @@ class MergeActivity : AppCompatActivity() {
     private fun showOverlayPreview() {
         val base = baseBitmap ?: return
         val top = topBitmap ?: return
+        binding.stackSheet.visibility = View.GONE
+        binding.baseImage.scaleType = ImageView.ScaleType.CENTER_INSIDE
         binding.baseImage.setImageBitmap(base)
+        resetViewBox(binding.baseImage)
+        binding.topImage.scaleType = ImageView.ScaleType.FIT_CENTER
         binding.topImage.setImageBitmap(top)
+        // The chosen page is drawn over the current one, so it must sit on top of it.
+        binding.topImage.bringToFront()
         binding.topImage.visibility = View.VISIBLE
         positionTop()
     }
@@ -209,44 +257,93 @@ class MergeActivity : AppCompatActivity() {
     private fun showStackedPreview() {
         val base = baseBitmap ?: return
         val top = topBitmap ?: return
-        stackedPreview?.let { preview ->
-            binding.topImage.visibility = View.GONE
-            binding.baseImage.setImageBitmap(preview)
+        val layout = MergeMath.stack(baseWidth, baseHeight, topWidth, topHeight)
+        if (layout == null) {
+            Toast.makeText(this, R.string.merge_failed, Toast.LENGTH_LONG).show()
+            binding.modeGroup.check(R.id.btnModeOverlay)
             return
         }
-        if (composingStack) return
-        composingStack = true
-        lifecycleScope.launch {
-            val composed = withContext(Dispatchers.Default) {
-                MergeComposer.composeStacked(base, top)
-            }
-            composingStack = false
-            if (composed == null) {
-                if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@MergeActivity, R.string.merge_failed, Toast.LENGTH_LONG)
-                        .show()
-                    binding.modeGroup.check(R.id.btnModeOverlay)
-                }
-                return@launch
-            }
-            if (isFinishing || isDestroyed) {
-                composed.recycle()
-                return@launch
-            }
-            stackedPreview = composed
-            if (mode == MODE_STACK) {
-                binding.topImage.visibility = View.GONE
-                binding.baseImage.setImageBitmap(composed)
-            }
+        stackLayout = layout
+        if (stackPlacement == null) stackPlacement = MergeMath.defaultStackPlacement(layout)
+        binding.baseImage.scaleType = ImageView.ScaleType.FIT_XY
+        binding.baseImage.setImageBitmap(base)
+        binding.topImage.scaleType = ImageView.ScaleType.FIT_XY
+        binding.topImage.setImageBitmap(top)
+        binding.topImage.visibility = View.VISIBLE
+        // The chosen page is painted last by the composer, so it sits in front here too.
+        binding.topImage.bringToFront()
+        positionStack()
+    }
+
+    /**
+     * Lays both stacked images out on the white sheet, in root coordinates scaled by the same
+     * centre-inside fit the sheet itself uses, so the preview matches the composer exactly.
+     */
+    private fun positionStack() {
+        if (mode != MODE_STACK) return
+        val layout = stackLayout ?: return
+        val rootWidth = binding.mergeRoot.width
+        val rootHeight = binding.mergeRoot.height
+        if (rootWidth <= 0 || rootHeight <= 0) return
+        val fit = OverlayMath.viewFit(layout.width, layout.height, rootWidth, rootHeight)
+
+        val sheetParams = (binding.stackSheet.layoutParams as FrameLayout.LayoutParams).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            width = (layout.width * fit.scale).roundToInt().coerceAtLeast(1)
+            height = (layout.height * fit.scale).roundToInt().coerceAtLeast(1)
+            leftMargin = fit.offsetX.roundToInt()
+            topMargin = fit.offsetY.roundToInt()
         }
+        binding.stackSheet.layoutParams = sheetParams
+        binding.stackSheet.visibility = View.VISIBLE
+
+        val chosen = stackPlacement
+            ?: MergeMath.defaultStackPlacement(layout).also { stackPlacement = it }
+        val rects = MergeMath.stackRects(
+            layout, baseWidth, baseHeight, topWidth, topHeight, chosen
+        )
+        placeStackImage(binding.baseImage, rects.top, fit)
+        placeStackImage(binding.topImage, rects.bottom, fit)
+    }
+
+    private fun placeStackImage(view: ImageView, rect: MergeRect, fit: ViewFit) {
+        val params = (view.layoutParams as FrameLayout.LayoutParams).apply {
+            // TOP|START mirrors in this RTL app and ignores leftMargin; pin absolute left.
+            gravity = Gravity.TOP or Gravity.LEFT
+            width = (rect.width * fit.scale).roundToInt().coerceAtLeast(1)
+            height = (rect.height * fit.scale).roundToInt().coerceAtLeast(1)
+            leftMargin = (rect.left * fit.scale + fit.offsetX).roundToInt()
+            topMargin = (rect.top * fit.scale + fit.offsetY).roundToInt()
+        }
+        view.layoutParams = params
+        view.translationX = 0f
+        view.translationY = 0f
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.visibility = View.VISIBLE
+    }
+
+    private fun resetViewBox(view: ImageView) {
+        val params = (view.layoutParams as FrameLayout.LayoutParams).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            width = FrameLayout.LayoutParams.MATCH_PARENT
+            height = FrameLayout.LayoutParams.MATCH_PARENT
+            leftMargin = 0
+            topMargin = 0
+        }
+        view.layoutParams = params
+        view.translationX = 0f
+        view.translationY = 0f
+        view.scaleX = 1f
+        view.scaleY = 1f
     }
 
     /** Places the top image exactly where the composer will draw it (overlay mode only). */
     private fun positionTop() {
         if (mode != MODE_OVERLAY) return
         if (baseWidth <= 0 || topWidth <= 0) return
-        val viewWidth = binding.baseImage.width
-        val viewHeight = binding.baseImage.height
+        val viewWidth = binding.mergeRoot.width
+        val viewHeight = binding.mergeRoot.height
         if (viewWidth <= 0 || viewHeight <= 0) return
         val rect = MergeMath.viewRect(
             placement,
@@ -275,6 +372,7 @@ class MergeActivity : AppCompatActivity() {
     }
 
     private fun onTouch(v: View, event: MotionEvent): Boolean {
+        if (mode == MODE_STACK) return onStackTouch(event)
         if (mode != MODE_OVERLAY) return false
         if (baseWidth <= 0 || topWidth <= 0) return false
         when (event.actionMasked) {
@@ -342,8 +440,8 @@ class MergeActivity : AppCompatActivity() {
 
     private fun commitGesture() {
         val base = startPlacement ?: return
-        val viewWidth = binding.baseImage.width
-        val viewHeight = binding.baseImage.height
+        val viewWidth = binding.mergeRoot.width
+        val viewHeight = binding.mergeRoot.height
         if (viewWidth <= 0 || viewHeight <= 0) return
         placement = MergeMath.transformed(
             base,
@@ -358,6 +456,117 @@ class MergeActivity : AppCompatActivity() {
             viewHeight
         )
         positionTop()
+    }
+
+    /**
+     * Stacked mode: one finger drags whichever image was touched and two fingers pinch-resize it,
+     * independently of the other image. The placement is committed on finger-up.
+     */
+    private fun onStackTouch(event: MotionEvent): Boolean {
+        val layout = stackLayout ?: return false
+        if (baseWidth <= 0 || topWidth <= 0) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (merging) return false
+                val target = stackTargetAt(event.x, event.y) ?: return false
+                startStackGesture(target, event)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (stackTarget == null) return false
+                stackPinching = true
+                stackPinchSpan = span(event)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val view = stackTarget ?: return false
+                if (stackPinching && event.pointerCount >= 2 && stackPinchSpan > 0f) {
+                    val factor = span(event) / stackPinchSpan
+                    val start = stackStart ?: return true
+                    val widthFrac = (start.widthFrac * factor)
+                        .coerceIn(MergeMath.MIN_STACK_WIDTH_FRAC, MergeMath.MAX_STACK_WIDTH_FRAC)
+                    val scale = widthFrac / start.widthFrac
+                    view.scaleX = scale
+                    view.scaleY = scale
+                } else if (!stackPinching && !stackPinchFrozen) {
+                    view.translationX = event.x - stackDownX
+                    view.translationY = event.y - stackDownY
+                }
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (stackTarget != null) {
+                    // Freeze: the remaining finger would otherwise jump the image.
+                    stackPinching = false
+                    stackPinchFrozen = true
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (stackTarget != null) commitStackGesture()
+                resetStackGesture()
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Which stacked image lies under the finger; the front one (chosen page) wins an overlap. */
+    private fun stackTargetAt(x: Float, y: Float): ImageView? {
+        val views = listOf(binding.topImage, binding.baseImage)
+        return views.firstOrNull { view ->
+            view.visibility == View.VISIBLE &&
+                x >= view.left && x <= view.right && y >= view.top && y <= view.bottom
+        }
+    }
+
+    private fun startStackGesture(view: ImageView, event: MotionEvent) {
+        val placement = stackPlacement ?: return
+        stackTarget = view
+        stackStart = if (view === binding.baseImage) placement.top else placement.bottom
+        stackDownX = event.x
+        stackDownY = event.y
+        stackPinchSpan = 0f
+        stackPinching = false
+        stackPinchFrozen = false
+        view.translationX = 0f
+        view.translationY = 0f
+        view.scaleX = 1f
+        view.scaleY = 1f
+    }
+
+    private fun commitStackGesture() {
+        val view = stackTarget ?: return
+        val start = stackStart ?: return
+        val layout = stackLayout ?: return
+        val current = stackPlacement ?: return
+        val rootWidth = binding.mergeRoot.width
+        val rootHeight = binding.mergeRoot.height
+        if (rootWidth <= 0 || rootHeight <= 0) return
+        val fit = OverlayMath.viewFit(layout.width, layout.height, rootWidth, rootHeight)
+        val isBase = view === binding.baseImage
+        val imageWidth = if (isBase) baseWidth else topWidth
+        val imageHeight = if (isBase) baseHeight else topHeight
+        val moved = MergeMath.transformedStack(
+            start,
+            imageWidth,
+            imageHeight,
+            view.translationX,
+            view.translationY,
+            view.scaleX,
+            layout.width,
+            layout.height,
+            fit.scale
+        )
+        stackPlacement = if (isBase) current.copy(top = moved) else current.copy(bottom = moved)
+        positionStack()
+    }
+
+    private fun resetStackGesture() {
+        stackTarget = null
+        stackStart = null
+        stackPinching = false
+        stackPinchFrozen = false
     }
 
     private fun span(event: MotionEvent): Float {
@@ -393,6 +602,7 @@ class MergeActivity : AppCompatActivity() {
         binding.modeGroup.isEnabled = false
         val stacked = mode == MODE_STACK
         val chosen = placement
+        val chosenStack = stackPlacement
 
         val progress = AlertDialog.Builder(this)
             .setMessage(R.string.merge_running)
@@ -426,7 +636,7 @@ class MergeActivity : AppCompatActivity() {
                             // Stacked keeps the current page on top and the chosen one below it;
                             // overlay draws the chosen page over the current one.
                             val merged = if (stacked) {
-                                MergeComposer.composeStacked(baseBitmap, topBitmap)
+                                MergeComposer.composeStacked(baseBitmap, topBitmap, chosenStack)
                             } else {
                                 MergeComposer.compose(baseBitmap, topBitmap, chosen)
                             } ?: throw IllegalStateException("merge could not be allocated")
@@ -480,6 +690,14 @@ class MergeActivity : AppCompatActivity() {
         outState.putFloat("merge_y", placement.yFrac)
         outState.putFloat("merge_w", placement.widthFrac)
         outState.putString("merge_mode", mode)
+        stackPlacement?.let {
+            outState.putFloat("stack_top_x", it.top.xFrac)
+            outState.putFloat("stack_top_y", it.top.yFrac)
+            outState.putFloat("stack_top_w", it.top.widthFrac)
+            outState.putFloat("stack_bottom_x", it.bottom.xFrac)
+            outState.putFloat("stack_bottom_y", it.bottom.yFrac)
+            outState.putFloat("stack_bottom_w", it.bottom.widthFrac)
+        }
     }
 
     override fun onDestroy() {

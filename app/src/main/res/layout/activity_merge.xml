@@ -54,6 +54,13 @@
         android:layout_weight="1"
         android:background="@color/page_background">
 
+        <View
+            android:id="@+id/stackSheet"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@color/white"
+            android:visibility="gone" />
+
         <ImageView
             android:id="@+id/baseImage"
             android:layout_width="match_parent"
