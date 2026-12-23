@@ -30,6 +30,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.merge.MergeActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.ocr.OcrResultActivity"
             android:exported="false" />
 

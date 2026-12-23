@@ -158,6 +158,48 @@ class DocumentRepository(
         paths.documentDir(documentId).deleteRecursively()
     }
 
+    /**
+     * Flattens [top] into [base]: [mergedFile] becomes the base page's new image (its rotation,
+     * crop and filter are already baked in), the base keeps its signature overlay, and [top] is
+     * removed. Rows change in one transaction; the replaced source files are only deleted after
+     * the commit, so a failed transaction leaves both pages intact.
+     */
+    suspend fun mergePages(base: PageEntity, top: PageEntity, mergedFile: File) {
+        require(base.id != top.id) { "cannot merge a page with itself" }
+        require(base.documentId == top.documentId) { "pages belong to different documents" }
+        val replacedBase = File(base.originalPath)
+        val replacedTop = File(top.originalPath)
+        database.withTransaction {
+            val freshBase = dao.page(base.id) ?: error("base page missing")
+            val freshTop = dao.page(top.id) ?: error("top page missing")
+            dao.updatePage(
+                freshBase.copy(
+                    originalPath = mergedFile.absolutePath,
+                    rotation = 0,
+                    crop = null,
+                    filter = FilterType.ORIGINAL.name,
+                    ocrText = null
+                )
+            )
+            dao.deletePage(freshTop.id)
+            val remaining = dao.pages(base.documentId)
+            remaining.forEachIndexed { index, item ->
+                if (item.position != index) dao.updatePage(item.copy(position = index))
+            }
+            dao.document(base.documentId)?.let { document ->
+                dao.updateDocument(
+                    document.copy(
+                        updatedAt = System.currentTimeMillis(),
+                        pageCount = remaining.size,
+                        thumbPath = remaining.firstOrNull()?.originalPath
+                    )
+                )
+            }
+        }
+        if (replacedBase.absolutePath != mergedFile.absolutePath) replacedBase.delete()
+        if (replacedTop.absolutePath != mergedFile.absolutePath) replacedTop.delete()
+    }
+
     suspend fun reorder(documentId: String, orderedPageIds: List<String>) {
         orderedPageIds.forEachIndexed { index, pageId ->
             dao.page(pageId)?.let { dao.updatePage(it.copy(position = index)) }

@@ -109,4 +109,16 @@
     <string name="color_blue">Blue</string>
     <string name="color_red">Red</string>
     <string name="color_green">Green</string>
+    <string name="merge_pages">Merge</string>
+    <string name="merge_title">Merge pages</string>
+    <string name="merge_hint">Drag the image to move it, pinch with two fingers to resize</string>
+    <string name="merge_choose_page">Choose the page to place on top</string>
+    <string name="merge_page_item">Page %1$d</string>
+    <string name="merge_needs_two_pages">At least two pages are needed to merge</string>
+    <string name="merge_confirm_title">Merge the two pages?</string>
+    <string name="merge_confirm_message">The second page is stamped over the current one into a single page. This cannot be undone.</string>
+    <string name="merge_apply">Merge</string>
+    <string name="merge_loading">Loading…</string>
+    <string name="merge_running">Merging…</string>
+    <string name="merge_failed">Merge failed</string>
 </resources>

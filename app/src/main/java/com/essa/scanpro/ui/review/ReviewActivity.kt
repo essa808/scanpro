@@ -35,6 +35,7 @@ import com.essa.scanpro.ocr.OcrEngine
 import com.essa.scanpro.pdf.PdfExporter
 import com.essa.scanpro.signature.OverlayMath
 import com.essa.scanpro.ui.capture.CaptureActivity
+import com.essa.scanpro.ui.merge.MergeActivity
 import com.essa.scanpro.ui.ocr.OcrResultActivity
 import com.essa.scanpro.ui.signature.SignatureActivity
 import com.essa.scanpro.util.ShareUtils
@@ -78,6 +79,10 @@ class ReviewActivity : AppCompatActivity() {
     private var ocrDialog: AlertDialog? = null
     private var signaturePickerDialog: AlertDialog? = null
     private var shareDialog: AlertDialog? = null
+    private var mergePickerDialog: AlertDialog? = null
+
+    /** Page to show once a reload lands, e.g. the page that just absorbed a merge. */
+    private var pendingSelectPageId: String? = null
 
     /** Re-entrancy guard: one export at a time, enforced through btnExport as well. */
     private var exporting = false
@@ -110,6 +115,15 @@ class ReviewActivity : AppCompatActivity() {
     private val addPageLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { reloadPages() }
+
+    private val mergeLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            pendingSelectPageId = result.data?.getStringExtra(MergeActivity.EXTRA_BASE_PAGE_ID)
+            reloadPages()
+        }
+    }
 
     private val signatureLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -178,6 +192,7 @@ class ReviewActivity : AppCompatActivity() {
                 .putExtra(CaptureActivity.EXTRA_TARGET_DOC_ID, documentId)
             addPageLauncher.launch(intent)
         }
+        binding.btnMerge.setOnClickListener { showMergePicker() }
         binding.btnExport.setOnClickListener { showExportDialog() }
         binding.btnOcr.setOnClickListener { runOcr() }
         binding.btnSignature.setOnClickListener { showSignaturePicker() }
@@ -227,6 +242,11 @@ class ReviewActivity : AppCompatActivity() {
             return
         }
         adapter.submit(pages)
+        pendingSelectPageId?.let { id ->
+            pendingSelectPageId = null
+            val index = pages.indexOfFirst { it.id == id }
+            if (index >= 0) binding.pager.setCurrentItem(index, false)
+        }
         syncFilterChips()
         updateSignatureControls()
         pendingSignature?.let { name ->
@@ -436,7 +456,37 @@ class ReviewActivity : AppCompatActivity() {
         signaturePickerDialog = null
         shareDialog?.dismiss()
         shareDialog = null
+        mergePickerDialog?.dismiss()
+        mergePickerDialog = null
         super.onDestroy()
+    }
+
+    /** Starts the overlay editor: the current page is the base, another page goes on top. */
+    private fun showMergePicker() {
+        val current = currentPage() ?: return
+        val others = pages.filter { it.id != current.id }
+        if (others.isEmpty()) {
+            Toast.makeText(this, R.string.merge_needs_two_pages, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (others.size == 1) {
+            launchMerge(current, others.first())
+            return
+        }
+        val labels = others.map {
+            getString(R.string.merge_page_item, pages.indexOf(it) + 1)
+        }.toTypedArray()
+        mergePickerDialog?.dismiss()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.merge_choose_page)
+            .setItems(labels) { _, which -> launchMerge(current, others[which]) }
+            .create()
+        mergePickerDialog = dialog
+        dialog.show()
+    }
+
+    private fun launchMerge(base: PageEntity, top: PageEntity) {
+        mergeLauncher.launch(MergeActivity.newIntent(this, documentId, base.id, top.id))
     }
 
     private fun showCropDialog(page: PageEntity) {

@@ -109,4 +109,16 @@
     <string name="color_blue">أزرق</string>
     <string name="color_red">أحمر</string>
     <string name="color_green">أخضر</string>
+    <string name="merge_pages">دمج</string>
+    <string name="merge_title">دمج الصفحات</string>
+    <string name="merge_hint">اسحب الصورة للتحريك، وبإصبعين للتكبير والتصغير</string>
+    <string name="merge_choose_page">اختر الصفحة اللي تنحط فوق</string>
+    <string name="merge_page_item">صفحة %1$d</string>
+    <string name="merge_needs_two_pages">تحتاج صفحتين على الأقل للدمج</string>
+    <string name="merge_confirm_title">دمج الصفحتين؟</string>
+    <string name="merge_confirm_message">تنطبع الصفحة الثانية فوق الحالية وتصير صفحة وحدة. ما ينفع التراجع.</string>
+    <string name="merge_apply">دمج</string>
+    <string name="merge_loading">جاري التحميل…</string>
+    <string name="merge_running">جاري الدمج…</string>
+    <string name="merge_failed">تعذر الدمج</string>
 </resources>
