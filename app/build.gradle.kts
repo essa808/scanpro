@@ -31,8 +31,8 @@ android {
         applicationId = "com.essa.scanpro"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     buildFeatures { viewBinding = true; buildConfig = true }
@@ -92,4 +92,5 @@ dependencies {
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.7.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -23,6 +23,7 @@ import com.essa.scanpro.databinding.ActivityMainBinding
 import com.essa.scanpro.ui.capture.CaptureActivity
 import com.essa.scanpro.ui.review.ReviewActivity
 import com.essa.scanpro.ui.settings.SettingsActivity
+import com.essa.scanpro.update.UpdateUi
 import com.essa.scanpro.util.ImportUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private var menuDialog: AlertDialog? = null
     private var renameDialog: AlertDialog? = null
     private var deleteDialog: AlertDialog? = null
+    private lateinit var updateUi: UpdateUi
 
     private val importLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -95,6 +97,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        updateUi = UpdateUi(this)
+        if (savedInstanceState == null) updateUi.checkAndOffer(manual = false)
     }
 
     private fun render() {
@@ -133,6 +138,7 @@ class MainActivity : AppCompatActivity() {
         menuDialog?.dismiss()
         renameDialog?.dismiss()
         deleteDialog?.dismiss()
+        updateUi.dismiss()
         super.onDestroy()
     }
 

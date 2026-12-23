@@ -135,4 +135,18 @@
     <string name="merge_loading">جاري التحميل…</string>
     <string name="merge_running">جاري الدمج…</string>
     <string name="merge_failed">تعذر الدمج</string>
+    <string name="check_updates">التحقق من التحديثات</string>
+    <string name="update_new_title">تحديث جديد متوفر</string>
+    <string name="update_new_message">الإصدار %1$s متوفر الآن (لديك %2$s)</string>
+    <string name="update_now">تحديث</string>
+    <string name="update_later">لاحقاً</string>
+    <string name="update_none">أنت على أحدث إصدار</string>
+    <string name="update_check_failed">تعذر التحقق من التحديثات</string>
+    <string name="update_downloading">جاري تحميل التحديث…</string>
+    <string name="update_download_failed">تعذر تحميل التحديث</string>
+    <string name="update_install_failed">تعذر فتح شاشة التثبيت</string>
+    <string name="update_permission_title">السماح بالتثبيت</string>
+    <string name="update_permission_message">لتثبيت التحديث، اسمح لـ ScanPro بتثبيت التطبيقات من إعدادات الجهاز</string>
+    <string name="update_permission_go">الإعدادات</string>
+    <string name="update_permission_denied">لم يتم السماح بالتثبيت</string>
 </resources>

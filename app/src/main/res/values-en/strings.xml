@@ -135,4 +135,18 @@
     <string name="merge_loading">Loading…</string>
     <string name="merge_running">Merging…</string>
     <string name="merge_failed">Merge failed</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="update_new_title">Update available</string>
+    <string name="update_new_message">Version %1$s is available (you have %2$s)</string>
+    <string name="update_now">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_none">You are on the latest version</string>
+    <string name="update_check_failed">Could not check for updates</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_download_failed">Could not download the update</string>
+    <string name="update_install_failed">Could not open the installer</string>
+    <string name="update_permission_title">Allow installation</string>
+    <string name="update_permission_message">To install the update, allow ScanPro to install apps in the device settings</string>
+    <string name="update_permission_go">Settings</string>
+    <string name="update_permission_denied">Installation was not allowed</string>
 </resources>

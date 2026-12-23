@@ -7,10 +7,12 @@ import androidx.core.os.LocaleListCompat
 import com.essa.scanpro.BuildConfig
 import com.essa.scanpro.R
 import com.essa.scanpro.databinding.ActivitySettingsBinding
+import com.essa.scanpro.update.UpdateUi
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
+    private lateinit var updateUi: UpdateUi
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,5 +59,13 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.txtVersion.text = "${getString(R.string.version)} ${BuildConfig.VERSION_NAME}"
+
+        updateUi = UpdateUi(this)
+        binding.btnCheckUpdate.setOnClickListener { updateUi.checkAndOffer(manual = true) }
+    }
+
+    override fun onDestroy() {
+        updateUi.dismiss()
+        super.onDestroy()
     }
 }
