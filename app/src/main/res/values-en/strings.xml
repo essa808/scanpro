@@ -149,4 +149,6 @@
     <string name="update_permission_message">To install the update, allow ScanPro to install apps in the device settings</string>
     <string name="update_permission_go">Settings</string>
     <string name="update_permission_denied">Installation was not allowed</string>
+    <string name="share_app">Share app link</string>
+    <string name="share_app_text">ScanPro — free document scanner for Android.\nDownload it here: https://github.com/essa808/scanpro/releases/latest/download/ScanPro.apk</string>
 </resources>

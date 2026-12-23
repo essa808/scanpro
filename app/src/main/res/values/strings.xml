@@ -149,4 +149,6 @@
     <string name="update_permission_message">لتثبيت التحديث، اسمح لـ ScanPro بتثبيت التطبيقات من إعدادات الجهاز</string>
     <string name="update_permission_go">الإعدادات</string>
     <string name="update_permission_denied">لم يتم السماح بالتثبيت</string>
+    <string name="share_app">مشاركة رابط التطبيق</string>
+    <string name="share_app_text">ScanPro — ماسح مستندات مجاني للأندرويد.\nحمّله من هنا: https://github.com/essa808/scanpro/releases/latest/download/ScanPro.apk</string>
 </resources>

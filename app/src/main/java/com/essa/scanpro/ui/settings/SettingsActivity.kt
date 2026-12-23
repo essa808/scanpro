@@ -8,6 +8,7 @@ import com.essa.scanpro.BuildConfig
 import com.essa.scanpro.R
 import com.essa.scanpro.databinding.ActivitySettingsBinding
 import com.essa.scanpro.update.UpdateUi
+import com.essa.scanpro.util.ShareUtils
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -62,6 +63,13 @@ class SettingsActivity : AppCompatActivity() {
 
         updateUi = UpdateUi(this)
         binding.btnCheckUpdate.setOnClickListener { updateUi.checkAndOffer(manual = true) }
+        binding.btnShareApp.setOnClickListener {
+            try {
+                ShareUtils.shareText(this, getString(R.string.share_app_text))
+            } catch (e: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(this, R.string.share_failed, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun onDestroy() {
