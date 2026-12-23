@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
@@ -20,6 +22,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
 import com.essa.scanpro.R
 import com.essa.scanpro.ScanProApp
+import com.essa.scanpro.data.DocumentRepository
 import com.essa.scanpro.data.FilterType
 import com.essa.scanpro.data.PageCodecs
 import com.essa.scanpro.data.SignatureOverlayData
@@ -38,10 +41,12 @@ import com.essa.scanpro.ui.capture.CaptureActivity
 import com.essa.scanpro.ui.merge.MergeActivity
 import com.essa.scanpro.ui.ocr.OcrResultActivity
 import com.essa.scanpro.ui.signature.SignatureActivity
+import com.essa.scanpro.util.ImportUtils
 import com.essa.scanpro.util.ShareUtils
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -80,6 +85,10 @@ class ReviewActivity : AppCompatActivity() {
     private var signaturePickerDialog: AlertDialog? = null
     private var shareDialog: AlertDialog? = null
     private var mergePickerDialog: AlertDialog? = null
+    private var addPageDialog: AlertDialog? = null
+
+    /** Guards against a second import while the first is still copying and inserting pages. */
+    private var importingPages = false
 
     /** Page to show once a reload lands, e.g. the page that just absorbed a merge. */
     private var pendingSelectPageId: String? = null
@@ -113,11 +122,15 @@ class ReviewActivity : AppCompatActivity() {
     private var pendingSignatureEditPageId: String? = null
 
     private val addPageLauncher = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        ActivityResultContracts.StartActivityForResult()
     ) { reloadPages() }
 
+    private val pageImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> importPages(uris) }
+
     private val mergeLauncher = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
             pendingSelectPageId = result.data?.getStringExtra(MergeActivity.EXTRA_BASE_PAGE_ID)
@@ -126,7 +139,7 @@ class ReviewActivity : AppCompatActivity() {
     }
 
     private val signatureLauncher = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val name = result.data?.getStringExtra(SignatureActivity.EXTRA_SIGNATURE_FILE)
         val color = result.data?.getIntExtra(SignatureActivity.EXTRA_SIGNATURE_COLOR, 0) ?: 0
@@ -187,11 +200,7 @@ class ReviewActivity : AppCompatActivity() {
         binding.btnCrop.setOnClickListener { currentPage()?.let(::showCropDialog) }
         binding.btnRotate.setOnClickListener { rotateCurrentPage() }
         binding.btnDeletePage.setOnClickListener { deleteCurrentPage() }
-        binding.btnAddPage.setOnClickListener {
-            val intent = Intent(this, CaptureActivity::class.java)
-                .putExtra(CaptureActivity.EXTRA_TARGET_DOC_ID, documentId)
-            addPageLauncher.launch(intent)
-        }
+        binding.btnAddPage.setOnClickListener { showAddPageChooser() }
         binding.btnMerge.setOnClickListener { showMergePicker() }
         binding.btnExport.setOnClickListener { showExportDialog() }
         binding.btnOcr.setOnClickListener { runOcr() }
@@ -458,7 +467,95 @@ class ReviewActivity : AppCompatActivity() {
         shareDialog = null
         mergePickerDialog?.dismiss()
         mergePickerDialog = null
+        addPageDialog?.dismiss()
+        addPageDialog = null
         super.onDestroy()
+    }
+
+    /** Lets the user add a page either by camera capture or by importing local images. */
+    private fun showAddPageChooser() {
+        addPageDialog?.dismiss()
+        val options = arrayOf(
+            getString(R.string.add_page_camera),
+            getString(R.string.add_page_import)
+        )
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.add_page)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        val intent = Intent(this, CaptureActivity::class.java)
+                            .putExtra(CaptureActivity.EXTRA_TARGET_DOC_ID, documentId)
+                        addPageLauncher.launch(intent)
+                    }
+                    1 -> pageImportLauncher.launch(arrayOf("image/*"))
+                }
+            }
+            .create()
+        addPageDialog = dialog
+        dialog.show()
+    }
+
+    /** Copies picked images to tmp, appends them as pages, and cleans up whatever was not used. */
+    private fun importPages(uris: List<Uri>) {
+        if (uris.isEmpty() || importingPages) return
+        importingPages = true
+        lifecycleScope.launch {
+            try {
+                val files = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        ImportUtils.copyUriToTmp(contentResolver, app.paths, uri)
+                    }
+                }
+                if (files.isEmpty()) {
+                    Toast.makeText(this@ReviewActivity, R.string.import_failed, Toast.LENGTH_LONG)
+                        .show()
+                    return@launch
+                }
+                var added = 0
+                var firstId: String? = null
+                var hitLimit = false
+                var failed = false
+                for (file in files) {
+                    if (pages.size + added >= DocumentRepository.MAX_PAGES) {
+                        hitLimit = true
+                        break
+                    }
+                    try {
+                        val page = withContext(Dispatchers.IO) {
+                            app.repository.addPage(documentId, file)
+                        }
+                        if (firstId == null) firstId = page.id
+                        added++
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        failed = true
+                        break
+                    }
+                }
+                // addPage deletes the tmp source it consumes; anything left was skipped.
+                withContext(NonCancellable + Dispatchers.IO) {
+                    files.forEach { if (it.exists()) it.delete() }
+                }
+                if (hitLimit) {
+                    Toast.makeText(
+                        this@ReviewActivity,
+                        R.string.duplicate_page_limit,
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else if (failed) {
+                    Toast.makeText(this@ReviewActivity, R.string.import_failed, Toast.LENGTH_LONG)
+                        .show()
+                }
+                if (added > 0) {
+                    pendingSelectPageId = firstId
+                    reloadPages()
+                }
+            } finally {
+                importingPages = false
+            }
+        }
     }
 
     /** Starts the overlay editor: the current page is the base, another page goes on top. */

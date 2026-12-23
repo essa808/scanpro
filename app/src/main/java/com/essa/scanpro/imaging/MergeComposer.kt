@@ -2,6 +2,7 @@ package com.essa.scanpro.imaging
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 
@@ -19,6 +20,43 @@ object MergeComposer {
             top,
             null,
             RectF(rect.left, rect.top, rect.left + rect.width, rect.top + rect.height),
+            paint
+        )
+        return result
+    }
+
+    /**
+     * Draws [top] above [bottom] on one white sheet at [MergeMath.stack]'s layout, or returns
+     * null when the layout is invalid or the sheet could not be allocated.
+     */
+    fun composeStacked(top: Bitmap, bottom: Bitmap): Bitmap? {
+        val layout = MergeMath.stack(top.width, top.height, bottom.width, bottom.height)
+            ?: return null
+        val result = try {
+            Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
+        } catch (error: Throwable) {
+            return null
+        }
+        val canvas = Canvas(result)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        val topRect = layout.topRect
+        canvas.drawBitmap(
+            top,
+            null,
+            RectF(topRect.left, topRect.top, topRect.left + topRect.width, topRect.top + topRect.height),
+            paint
+        )
+        val bottomRect = layout.bottomRect
+        canvas.drawBitmap(
+            bottom,
+            null,
+            RectF(
+                bottomRect.left,
+                bottomRect.top,
+                bottomRect.left + bottomRect.width,
+                bottomRect.top + bottomRect.height
+            ),
             paint
         )
         return result

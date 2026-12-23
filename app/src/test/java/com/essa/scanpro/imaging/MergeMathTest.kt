@@ -97,4 +97,38 @@ class MergeMathTest {
         )
         assertEquals(0.9f, far.xFrac, 0.001f)
     }
+
+    @Test
+    fun stackScalesBothImagesToTheNarrowerWidth() {
+        val stack = MergeMath.stack(1000, 2000, 800, 600)!!
+        assertEquals(800, stack.width)
+        assertEquals(1600, stack.topHeight)
+        assertEquals(600, stack.bottomHeight)
+        assertEquals(16, stack.gap)
+        assertEquals(1600 + 16 + 600, stack.height)
+        assertEquals(0f, stack.topRect.left, 0.01f)
+        assertEquals(0f, stack.topRect.top, 0.01f)
+        assertEquals(800f, stack.topRect.width, 0.01f)
+        assertEquals(1600f, stack.topRect.height, 0.01f)
+        assertEquals(0f, stack.bottomRect.left, 0.01f)
+        assertEquals(1616f, stack.bottomRect.top, 0.01f)
+        assertEquals(800f, stack.bottomRect.width, 0.01f)
+        assertEquals(600f, stack.bottomRect.height, 0.01f)
+    }
+
+    @Test
+    fun stackScalesTheWiderImageDownToTheCommonWidth() {
+        val stack = MergeMath.stack(2000, 1000, 1000, 500)!!
+        assertEquals(1000, stack.width)
+        assertEquals(500, stack.topHeight)
+        assertEquals(500, stack.bottomHeight)
+        assertEquals(20, stack.gap)
+        assertEquals(1020, stack.height)
+    }
+
+    @Test
+    fun stackRejectsInvalidDimensions() {
+        assertEquals(null, MergeMath.stack(0, 100, 100, 100))
+        assertEquals(null, MergeMath.stack(100, 100, 100, 0))
+    }
 }

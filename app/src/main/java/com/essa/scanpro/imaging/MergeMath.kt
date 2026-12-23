@@ -2,6 +2,7 @@ package com.essa.scanpro.imaging
 
 import com.essa.scanpro.signature.OverlayMath
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Where the top page sits on the base page, as fractions of the base page. */
 data class MergePlacement(
@@ -17,6 +18,20 @@ data class MergeRect(
     val width: Float,
     val height: Float
 )
+
+/** Vertical stack sheet: two images share one width, one above the other with a small gap. */
+data class StackLayout(
+    val width: Int,
+    val height: Int,
+    val gap: Int,
+    val topHeight: Int,
+    val bottomHeight: Int
+) {
+    val topRect: MergeRect
+        get() = MergeRect(0f, 0f, width.toFloat(), topHeight.toFloat())
+    val bottomRect: MergeRect
+        get() = MergeRect(0f, (topHeight + gap).toFloat(), width.toFloat(), bottomHeight.toFloat())
+}
 
 object MergeMath {
 
@@ -101,4 +116,24 @@ object MergeMath {
 
     private fun clampAxis(value: Float, half: Float): Float =
         value.coerceIn(min(half, 1f - half), if (half > 0.5f) half else 1f - half)
+
+    /**
+     * Stacks two images vertically on one white sheet: the narrower image sets the sheet width,
+     * the wider one is scaled down to it with its aspect kept, and a 2% gap separates them.
+     * Returns null when either size is unusable.
+     */
+    fun stack(topWidth: Int, topHeight: Int, bottomWidth: Int, bottomHeight: Int): StackLayout? {
+        if (topWidth <= 0 || topHeight <= 0 || bottomWidth <= 0 || bottomHeight <= 0) return null
+        val width = min(topWidth, bottomWidth)
+        val scaledTop = (topHeight.toDouble() * width / topWidth).roundToInt().coerceAtLeast(1)
+        val scaledBottom = (bottomHeight.toDouble() * width / bottomWidth).roundToInt().coerceAtLeast(1)
+        val gap = (width / 50f).roundToInt()
+        return StackLayout(
+            width = width,
+            height = scaledTop + gap + scaledBottom,
+            gap = gap,
+            topHeight = scaledTop,
+            bottomHeight = scaledBottom
+        )
+    }
 }

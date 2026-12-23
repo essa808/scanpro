@@ -23,6 +23,7 @@ import com.essa.scanpro.databinding.ActivityMainBinding
 import com.essa.scanpro.ui.capture.CaptureActivity
 import com.essa.scanpro.ui.review.ReviewActivity
 import com.essa.scanpro.ui.settings.SettingsActivity
+import com.essa.scanpro.util.ImportUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -177,7 +178,7 @@ class MainActivity : AppCompatActivity() {
             // Copying happens off the main thread; a file that fails to copy is removed here so a
             // partial import never leaves junk in the tmp directory.
             val files = withContext(Dispatchers.IO) {
-                uris.mapNotNull { uri -> copyUriToTmp(uri) }
+                uris.mapNotNull { uri -> ImportUtils.copyUriToTmp(contentResolver, app.paths, uri) }
             }
             if (files.isEmpty()) {
                 Toast.makeText(this@MainActivity, R.string.import_failed, Toast.LENGTH_LONG).show()
@@ -209,26 +210,6 @@ class MainActivity : AppCompatActivity() {
                 files.forEach { file -> if (file.exists()) file.delete() }
             }
             startActivity(ReviewActivity.newIntent(this@MainActivity, documentId))
-        }
-    }
-
-    /** Copies [uri] into a fresh tmp file; returns null (and leaves nothing behind) on failure. */
-    private fun copyUriToTmp(uri: Uri): File? {
-        val file = app.paths.newTmpFile("import")
-        return try {
-            val copied = contentResolver.openInputStream(uri)?.use { input ->
-                file.outputStream().use { output -> input.copyTo(output) }
-                true
-            }
-            if (copied == true) {
-                file
-            } else {
-                file.delete()
-                null
-            }
-        } catch (t: Exception) {
-            file.delete()
-            null
         }
     }
 }

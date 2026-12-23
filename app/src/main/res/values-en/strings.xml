@@ -32,6 +32,8 @@
     <string name="delete_page">Delete page</string>
     <string name="delete_page_message">This page will be deleted permanently. Continue?</string>
     <string name="add_page">Add page</string>
+    <string name="add_page_camera">Capture with camera</string>
+    <string name="add_page_import">Import from gallery or files</string>
     <string name="filter">Filter</string>
     <string name="filter_original">Original</string>
     <string name="filter_auto">Enhance</string>
@@ -111,12 +113,16 @@
     <string name="color_green">Green</string>
     <string name="merge_pages">Merge</string>
     <string name="merge_title">Merge pages</string>
-    <string name="merge_hint">Drag the image to move it, pinch with two fingers to resize</string>
-    <string name="merge_choose_page">Choose the page to place on top</string>
+    <string name="merge_mode_stack">Stacked</string>
+    <string name="merge_mode_overlay">Overlay</string>
+    <string name="merge_hint_stack">The two pages are stacked one above the other on one page</string>
+    <string name="merge_hint_overlay">Drag the image to move it, pinch with two fingers to resize</string>
+    <string name="merge_choose_page">Choose the second page to merge</string>
     <string name="merge_page_item">Page %1$d</string>
     <string name="merge_needs_two_pages">At least two pages are needed to merge</string>
     <string name="merge_confirm_title">Merge the two pages?</string>
     <string name="merge_confirm_message">The second page is stamped over the current one into a single page. This cannot be undone.</string>
+    <string name="merge_confirm_message_stack">The two pages are stacked one above the other into a single page. This cannot be undone.</string>
     <string name="merge_apply">Merge</string>
     <string name="merge_loading">Loading…</string>
     <string name="merge_running">Merging…</string>

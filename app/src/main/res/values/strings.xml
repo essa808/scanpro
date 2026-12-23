@@ -32,6 +32,8 @@
     <string name="delete_page">حذف الصفحة</string>
     <string name="delete_page_message">سيتم حذف هذه الصفحة نهائياً. متابعة؟</string>
     <string name="add_page">إضافة صفحة</string>
+    <string name="add_page_camera">تصوير بالكاميرا</string>
+    <string name="add_page_import">استيراد من المعرض أو الملفات</string>
     <string name="filter">الفلتر</string>
     <string name="filter_original">أصلي</string>
     <string name="filter_auto">تحسين</string>
@@ -111,12 +113,16 @@
     <string name="color_green">أخضر</string>
     <string name="merge_pages">دمج</string>
     <string name="merge_title">دمج الصفحات</string>
-    <string name="merge_hint">اسحب الصورة للتحريك، وبإصبعين للتكبير والتصغير</string>
-    <string name="merge_choose_page">اختر الصفحة اللي تنحط فوق</string>
+    <string name="merge_mode_stack">فوق بعض</string>
+    <string name="merge_mode_overlay">تراكب</string>
+    <string name="merge_hint_stack">الصورتين تنرتب وحدة فوق الثانية في نفس الصفحة</string>
+    <string name="merge_hint_overlay">اسحب الصورة للتحريك، وبإصبعين للتكبير والتصغير</string>
+    <string name="merge_choose_page">اختر الصفحة الثانية للدمج</string>
     <string name="merge_page_item">صفحة %1$d</string>
     <string name="merge_needs_two_pages">تحتاج صفحتين على الأقل للدمج</string>
     <string name="merge_confirm_title">دمج الصفحتين؟</string>
     <string name="merge_confirm_message">تنطبع الصفحة الثانية فوق الحالية وتصير صفحة وحدة. ما ينفع التراجع.</string>
+    <string name="merge_confirm_message_stack">تنرتب الصفحتين وحدة فوق الثانية في صفحة وحدة. ما ينفع التراجع.</string>
     <string name="merge_apply">دمج</string>
     <string name="merge_loading">جاري التحميل…</string>
     <string name="merge_running">جاري الدمج…</string>
